@@ -1,5 +1,23 @@
 # ReLayer release notes
 
+## 0.1.5
+
+**Almost any controller now works.** Install it over 0.1.4 (settings are kept).
+
+- Until now ReLayer only understood Xbox-style controllers. It now reads controllers through SDL, which
+  knows thousands of pads and USB adapters and where their buttons are: PlayStation, Switch and 8BitDo pads,
+  the Mayflash Saturn adapter, Retro-Bit Mega Drive / Genesis pads, arcade sticks and many more. Known ones
+  are set up for you; Xbox controllers work as before.
+- On a **Saturn** or **Mega Drive / Genesis** pad, X Y Z are the three punches and A B C the three kicks, just
+  like the arcade's two rows of buttons. **L** inserts a coin and **L + Start** opens the menu (those pads have
+  no Back button). LB does the same on other controllers.
+- A controller SDL doesn't know becomes a player's controller as soon as you press one of its buttons. Set its
+  buttons on the menu's **Controls** page. Some keyboards and their wireless receivers pretend to be a
+  gamepad too; they no longer take player 1's place unless one of their "buttons" is pressed.
+- The menu's Controls page shows each controller's own name.
+- Setup installs two small extra files next to the game, `SDL2.dll` and `gamecontrollerdb.txt` (free software,
+  zlib licence; see the `licenses` folder).
+
 ## 0.1.4
 
 A small update. Install it over 0.1.3 (settings are kept).

@@ -41,7 +41,7 @@ add_executable(fgtlayer
   port/pc/audio_win32.c
   port/pc/script.c
   port/pc/pad_map.c
-  port/pc/pad_xinput.c
+  port/pc/pad_xinput.c port/pc/pad_sdl.c
   port/pc/video_d3d11.c
   port/pc/gpu_hd_d3d11.c
   port/pc/ui_d3d11.c

@@ -31,6 +31,7 @@ FILES = os.path.join(OUT, "files")
 # what the build needs from this repo (tracked or new files, never ignored ones)
 SOURCE_PREFIXES = ("CMakeLists.txt", "config/", "port/", "src/", "tools/extract_rom.py", "tools/gen_ovl_yaml.py",
                    "tools/recomp/", "tools/install/build_from_rom.py", "tools/install/game.rc",
+                   "tools/install/sdl/",                     # SDL2.dll + gamecontrollerdb.txt: most controllers
                    "tools/sfex/", "tools/portraits.py")   # tools/sfex: Pullum from the player's sfex2p.zip
 SOURCE_SKIP = ("config/ovl.yaml", "config/undefined_")
 if PUBLIC:                                                    # the extra fighter's tools stay out
@@ -209,6 +210,9 @@ def package_clang(tc):
 def licenses():
     lic = os.path.join(OUT, "licenses")
     copy(os.path.join(ROOT, "LICENSE"), os.path.join(lic, "ReLayer.txt"))
+    sdl_lic = os.path.join(ROOT, "tools", "install", "sdl", "licenses")   # SDL2 and SDL_GameControllerDB (zlib)
+    for f in os.listdir(sdl_lic):
+        copy(os.path.join(sdl_lic, f), os.path.join(lic, f))
     copy(os.path.join(sys.base_prefix, "LICENSE.txt"), os.path.join(lic, "Python.txt"))
     for name in PY_PACKAGES:
         d = md.distribution(name)

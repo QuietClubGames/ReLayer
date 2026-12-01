@@ -235,6 +235,11 @@ def main():
         shutil.copyfile(os.path.join(work, "baserom", f), os.path.join(rom_dir, f))
     exe = os.path.join(dest, EXE_NAME)
     shutil.copyfile(exe_tmp, exe)
+    for f in ("SDL2.dll", "gamecontrollerdb.txt"):   # most controllers (without them: Xbox controllers only)
+        try:
+            shutil.copyfile(os.path.join(SRC, "tools", "install", "sdl", f), os.path.join(dest, f))
+        except OSError as e:
+            say(f"{f} not installed ({e}); Xbox controllers only")
     if extra:                                        # the extra fighter, made fresh: replaces an older one
         shutil.rmtree(os.path.join(dest, "extra"), ignore_errors=True)
         shutil.copytree(extra, os.path.join(dest, "extra"))

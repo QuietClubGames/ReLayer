@@ -1,5 +1,6 @@
 /*
- * Xbox controllers (360 / One / Series, wired or wireless) through XInput.
+ * Controllers: through SDL (pad_sdl.c) when SDL2.dll is next to the exe, which knows most pads and adapters;
+ * otherwise Xbox controllers (360 / One / Series, wired or wireless) through XInput.
  * The XInput DLL is loaded at run time, so the game still starts on systems without it.
  * Controller 1 -> player 1, controller 2 -> player 2. Plugging in or out works while running.
  */
@@ -23,17 +24,20 @@ static PadRaw g_slot[4];        /* XInput has four slots */
 static int g_retry[4];          /* frames until we look at an empty slot again (polling those is slow) */
 static uint32_t g_last_sig[4];  /* last logged button state per slot */
 static char g_map_path[260] = "controls.ini";
+static int g_sdl;               /* controllers come from SDL */
 
 void pad_init(const char *config_path) {
     static const char *dlls[] = {"xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll"};
-    for (unsigned i = 0; i < sizeof dlls / sizeof dlls[0] && !g_get; i++) {
+    /* SDL unless a test feeds a pretend controller (FGT_FAKE_PAD) or FGT_NO_SDL is set */
+    if (!getenv("FGT_FAKE_PAD") && !getenv("FGT_NO_SDL")) g_sdl = sdl_pad_init();
+    for (unsigned i = 0; i < sizeof dlls / sizeof dlls[0] && !g_get && !g_sdl; i++) {
         HMODULE h = LoadLibraryA(dlls[i]);
         if (h) {
             g_get = (XInputGetStateFn)(void *)GetProcAddress(h, "XInputGetState");
             if (g_get) rt_log("pad: using %s", dlls[i]);
         }
     }
-    if (!g_get) rt_log("pad: XInput not available, controllers disabled");
+    if (!g_get && !g_sdl) rt_log("pad: XInput not available, controllers disabled");
     padmap_defaults(&g_map);
     if (config_path) snprintf(g_map_path, sizeof g_map_path, "%s", config_path);
     if (config_path && padmap_load(&g_map, config_path)) rt_log("pad: mapping loaded from %s", config_path);
@@ -70,8 +74,20 @@ static int fake_pad(void) {
     return 1;
 }
 
+static void log_slot(int i);
+
 void pad_poll(void) {
     if (fake_pad()) return;
+    if (g_sdl) {
+        int was[4];
+        for (int i = 0; i < 4; i++) was[i] = g_slot[i].connected;
+        sdl_pad_poll(g_slot);
+        for (int i = 0; i < 4; i++) {
+            if (!g_slot[i].connected && was[i]) g_last_sig[i] = 0;
+            log_slot(i);
+        }
+        return;
+    }
     if (!g_get) return;
     for (int i = 0; i < 4; i++) {
         if (!g_slot[i].connected && g_retry[i] > 0) { g_retry[i]--; continue; }
@@ -91,20 +107,21 @@ void pad_poll(void) {
         }
         if (was != g_slot[i].connected)
             rt_log("pad: XInput slot %d %s", i, g_slot[i].connected ? "connected" : "disconnected");
-        /* diagnostics: log button / trigger / stick-direction changes */
-        if (g_slot[i].connected) {
-            int dummy;
-            uint16_t cab = padmap_player_bits(&g_map, &g_slot[i], &dummy);
-            uint32_t sig = (uint32_t)g_slot[i].buttons | ((uint32_t)(g_slot[i].lt > 30) << 16) |
-                           ((uint32_t)(g_slot[i].rt > 30) << 17) | ((uint32_t)dummy << 18) | ((uint32_t)cab << 19);
-            if (sig != g_last_sig[i]) {
-                rt_log("pad: slot %d buttons=%04X lt=%u rt=%u stick=(%d,%d) -> cabinet bits %04X%s",
-                       i, g_slot[i].buttons, g_slot[i].lt, g_slot[i].rt, g_slot[i].lx, g_slot[i].ly, cab,
-                       dummy ? " +COIN" : "");
-                g_last_sig[i] = sig;
-            }
-        }
+        log_slot(i);
     }
+}
+
+/* diagnostics: log button / trigger / stick-direction changes */
+static void log_slot(int i) {
+    if (!g_slot[i].connected) return;
+    int coin;
+    uint16_t cab = padmap_player_bits(&g_map, &g_slot[i], &coin);
+    uint32_t sig = (uint32_t)g_slot[i].buttons | ((uint32_t)(g_slot[i].lt > 30) << 16) |
+                   ((uint32_t)(g_slot[i].rt > 30) << 17) | ((uint32_t)coin << 18) | ((uint32_t)cab << 19);
+    if (sig == g_last_sig[i]) return;
+    rt_log("pad: slot %d buttons=%04X lt=%u rt=%u stick=(%d,%d) -> cabinet bits %04X%s",
+           i, g_slot[i].buttons, g_slot[i].lt, g_slot[i].rt, g_slot[i].lx, g_slot[i].ly, cab, coin ? " +COIN" : "");
+    g_last_sig[i] = sig;
 }
 
 /* The first connected controller is player 1 and the second is player 2, whatever XInput slots they use
@@ -122,6 +139,19 @@ void pad_apply(S12Inputs *in) {
 
 PadMap *pad_map(void) { return &g_map; }
 void pad_save_map(void) { padmap_save(&g_map, g_map_path); }
+
+const char *pad_player_name(int player) {
+    int n = 0;
+    for (int i = 0; i < 4; i++)
+        if (g_slot[i].connected) {
+            if (n == player) {
+                const char *name = g_sdl ? sdl_pad_name(i) : NULL;
+                return name ? name : "Xbox controller";
+            }
+            n++;
+        }
+    return NULL;
+}
 
 int pad_player_connected(int player) {
     int n = 0;

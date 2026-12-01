@@ -62,7 +62,7 @@ static void apply(int save) {
 
 static void host_settings_changed(void) { apply(1); }
 
-static const char *host_controller_name(int i) { return pad_player_connected(i) ? "Xbox controller" : NULL; }
+static const char *host_controller_name(int i) { return pad_player_name(i); }
 static const char *host_binding_name(int action) { return padmap_display_name(pad_map()->src[action][0]); }
 static void host_start_capture(int action) { g_capture = action; g_capture_t = 0; }
 static int host_capturing(void) { return g_capture; }

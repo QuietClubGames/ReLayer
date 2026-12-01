@@ -5,7 +5,9 @@
  * Default layout (the usual six-button fighting game layout on an Xbox pad):
  *   cabinet top row    1 2 3  ->  X  Y  RB
  *   cabinet bottom row 4 5 6  ->  A  B  RT
- *   joystick -> D-pad and left stick (8-way), start -> Start, coin -> Back/View
+ *   joystick -> D-pad and left stick (8-way), start -> Start, coin -> Back/View or LB
+ * Other pads come through SDL in the same layout: on a Saturn or Mega Drive pad, X Y Z / A B C are the two rows,
+ * and L (LB) inserts a coin (those pads have no Back button), so L + Start opens the menu.
  */
 #include "pad.h"
 #include <ctype.h>
@@ -42,6 +44,7 @@ void padmap_defaults(PadMap *m) {
     m->src[MAP_B6][0] = SRC_RT;
     m->src[MAP_START][0] = SRC_START;
     m->src[MAP_COIN][0] = SRC_BACK;
+    m->src[MAP_COIN][1] = SRC_LB;
     m->stick_deadzone = 0.35f;
 }
 

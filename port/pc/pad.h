@@ -38,12 +38,18 @@ const char *padmap_display_name(int src);
 uint32_t    padmap_held_sources(const PadRaw *p);
 int         padmap_save(const PadMap *m, const char *path);
 
-/* ---- platform part (pad_xinput.c) ---- */
+/* ---- platform part (pad_xinput.c; most controllers through SDL, pad_sdl.c) ---- */
 void pad_init(const char *config_path);
 void pad_poll(void);                       /* once per frame */
 void pad_apply(S12Inputs *in);             /* OR controller 1 -> player 1, controller 2 -> player 2 */
 PadMap  *pad_map(void);                    /* the live mapping (edit, then pad_save_map) */
 void     pad_save_map(void);
 int      pad_player_connected(int player); /* 0/1 */
+const char *pad_player_name(int player);   /* the controller's own name (SDL) or "Xbox controller"; NULL if none */
 uint32_t pad_held_all(void);               /* SRC_* bits held on any connected pad */
 int      pad_stick_dir(void);              /* left stick on any pad: bit0 up, 1 down, 2 left, 3 right */
+
+/* ---- SDL (pad_sdl.c): SDL2.dll and gamecontrollerdb.txt next to the exe; every pad in the Xbox layout ---- */
+int         sdl_pad_init(void);             /* 0: no SDL2.dll (or it failed), use XInput */
+void        sdl_pad_poll(PadRaw out[4]);
+const char *sdl_pad_name(int slot);

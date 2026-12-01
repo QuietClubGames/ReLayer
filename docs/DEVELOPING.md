@@ -95,8 +95,16 @@ touch that file, so scripted tests can't wipe a player's settings.
 
 ### Controls
 
-**Xbox controller** (360 / One / Series, wired or wireless; controller 1 = player 1, controller 2 = player 2,
-plug in any time):
+**Controllers** are read through SDL2 (`port/pc/pad_sdl.c`) when `SDL2.dll` is next to the exe: SDL 2.30.10,
+32-bit, from the official release, with `gamecontrollerdb.txt` from SDL_GameControllerDB (both in
+`tools/install/sdl/`, zlib licences in `licenses/`; Setup installs them, and for a developer build copy them
+next to `build/pc/fgtlayer.exe`). SDL presents every pad it knows in the Xbox layout, so the mapping below
+applies to all of them. A device SDL doesn't know waits until one of its buttons is pressed, then gets a plain
+layout (buttons 1-10 as A B X Y LB RB Back Start LS RS): some keyboards and receivers (Keychron's) also present a
+16-button gamepad and would otherwise take player 1. Without `SDL2.dll`, or with `FGT_NO_SDL=1`, only Xbox
+controllers work, through XInput. The same approach as ReFury, ReBuriki and ReSho 64.
+
+Controller 1 = player 1, controller 2 = player 2, plug in any time:
 
 | Cabinet | Xbox |
 |---|---|
@@ -104,16 +112,16 @@ plug in any time):
 | Buttons 1 / 2 / 3 (top row) | X / Y / RB |
 | Buttons 4 / 5 / 6 (bottom row) | A / B / RT |
 | Start | Start (Menu) |
-| Coin | Back (View), counted when released |
+| Coin | Back (View) or LB, counted when released (LB is a Saturn pad's L) |
 | Pause menu | Back + Start together |
 
 Remap in `controls.ini` (e.g. `b6 = LT`, `coin = BACK LB`, `stick_deadzone = 0.35`). The mapping logic has a
 hardware-free test: `build/pc/pad_map_test.exe`.
 
-The first connected controller is player 1 and the second is player 2, whichever XInput slots they occupy.
-If a controller seems dead, look for `pad:` lines in `fgtlayer.log`: every button change is logged with the
-raw XInput bits and the cabinet bits it produced. `FGT_FAKE_PAD="frame:hexbuttons:hold,..."` feeds scripted
-XInput states through the same code (e.g. `1500:0020:6,1600:0010:6` = Back, then Start).
+The first connected controller is player 1 and the second is player 2, whichever slots they occupy.
+If a controller seems dead, look for `pad:` lines in `fgtlayer.log`: each controller SDL finds (or holds back)
+is named, and every button change is logged with the Xbox-layout bits and the cabinet bits it produced. `FGT_FAKE_PAD="frame:hexbuttons:hold,..."` feeds scripted
+XInput states through the same code (e.g. `1500:0020:6,1600:0010:6` = Back, then Start); SDL is not loaded then.
 
 **Keyboard:** P1 arrows, Z X C / A S D (buttons 1-6), 1 = start, 5 = coin. P2 I J K L, Q W E / R T Y,
 2 = start, 6 = coin. F2 = test button, F1 (held) = service DIP switch, Alt+Enter / F11 = full screen,

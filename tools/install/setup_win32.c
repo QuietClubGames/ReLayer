@@ -302,7 +302,8 @@ static int uninstall(const wchar_t *dir) {
                                   L"Choose No to keep them for next time.",
                             L"ReLayer", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES;
     static const wchar_t *files[] = {EXE_NAME, L"setup.log", L"fgtlayer.log", L"fgtlayer.old.log", L"screen.bmp", L"vram.bmp",
-                                     L"missing_entries.txt", L"menu_art.png", L"menu_art.jpg", L"menu_art.jpeg"};
+                                     L"missing_entries.txt", L"menu_art.png", L"menu_art.jpg", L"menu_art.jpeg",
+                                     L"SDL2.dll", L"gamecontrollerdb.txt"};
     for (unsigned i = 0; i < sizeof files / sizeof files[0]; i++) delete_in(dir, files[i]);
     static const wchar_t *roms[] = {L"prg.bin", L"banked.bin", L"main.bin", L"sound.bin", L"wave.bin"};
     wchar_t rom[MAX_PATH];

@@ -25,7 +25,7 @@ An unofficial PC port of Arika's 1998 arcade fighter.
 |---|---|
 | **Sharper 3D** | Redrawn on your graphics card at up to 8x the arcade's resolution, without the original's wobbling polygons and warping textures. Or keep the original picture (F9 switches). |
 | **Your screen, your way** | Window, borderless or exclusive full screen; 4:3, stretched or pixel-perfect scaling; sharp, smooth or scanline filter. |
-| **Controllers** | Xbox-style controllers for two players, keyboard, and button remapping. |
+| **Controllers** | Almost any controller, for two players: Xbox, PlayStation, Switch, 8BitDo, Saturn and Mega Drive / Genesis pads on USB adapters, arcade sticks. Keyboard too, and button remapping. |
 | **Uncensored** | The original Japanese version, unlocked from the ROM you already have: real blades for Sessyu and Janis, red hit sparks, Blair's original costume and the rest of what the World version toned down. Switch it off for the World version. |
 | **Arcade settings** | Difficulty, damage, round timer, rounds and free play, all from an in-game menu, plus an option to unlock the three time-release characters from the start. |
 | **Native** | Not an emulator: the arcade code is recompiled into a Windows program. |
@@ -47,8 +47,8 @@ To uninstall: **Windows Settings → Apps → ReLayer (Fighting Layer PC port) �
 
 ## The menu
 
-Press **Back + Start** together on a controller (View + Menu on newer Xbox pads), or **Tab** / **Esc** on the
-keyboard. The game pauses while the menu is open.
+Press **Back + Start** together on a controller (View + Menu on newer Xbox pads; **L + Start** on a Saturn
+pad), or **Tab** / **Esc** on the keyboard. The game pauses while the menu is open.
 
 | | Controller | Keyboard |
 |---|---|---|
@@ -77,8 +77,12 @@ the second is player 2.
 | Punch: light / medium / heavy | X / Y / RB | Z / X / C | Q / W / E |
 | Kick: light / medium / heavy | A / B / RT | A / S / D | R / T / Y |
 | Start | Start | 1 | 2 |
-| Insert coin | Back | 5 | 6 |
+| Insert coin | Back or LB | 5 | 6 |
 | Menu | Back + Start | Tab or Esc | |
+
+The controller column uses Xbox names; other controllers have their buttons in the same places. On a
+Saturn or Mega Drive / Genesis pad, X Y Z are the punches and A B C the kicks, L inserts a coin and
+L + Start opens the menu.
 
 | Key | Does |
 |---|---|
@@ -119,8 +123,12 @@ No Japanese ROM is needed: everything is in the World ROM.
 <details>
 <summary><b>My controller doesn't work.</b></summary>
 
-ReLayer recognises Xbox-style (XInput) controllers. PlayStation controllers work through Steam or a tool such
-as DS4Windows, and many arcade sticks have an XInput mode. The keyboard always works.
+ReLayer reads controllers through SDL, which knows thousands of pads and USB adapters (from the community's
+[SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB)) and sets their buttons up for you.
+A controller it doesn't know becomes a player's controller when you press one of its buttons; set its buttons
+on the menu's **Controls** page. (Some keyboards and their wireless receivers also present a gamepad: they
+are ignored until one of their "buttons" is pressed.) The keyboard always works. If a controller still isn't
+recognised, please open an issue with `fgtlayer.log`: its `pad:` lines name every controller found.
 </details>
 
 <details>

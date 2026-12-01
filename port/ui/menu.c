@@ -151,7 +151,7 @@ static const Item k_audio[] = {
     TOGGLE("Mute", "Silence all sound.", get_mute, set_mute),
 };
 static const Item k_controls[] = {
-    INFO("Controllers", "Xbox controllers: the first one connected is player 1, the second is player 2.", info_controllers),
+    INFO("Controllers", "Xbox, PlayStation, 8BitDo, Saturn and Mega Drive pads, sticks: the first one is player 1, the second player 2.", info_controllers),
     BIND("Button 1  \xC2\xB7  top left", "Select, then press the controller button you want for this.", 0),
     BIND("Button 2  \xC2\xB7  top middle", "Select, then press the controller button you want for this.", 1),
     BIND("Button 3  \xC2\xB7  top right", "Select, then press the controller button you want for this.", 2),
@@ -161,7 +161,7 @@ static const Item k_controls[] = {
     BIND("Start", "Select, then press the controller button you want for this.", 6),
     BIND("Insert coin", "Select, then press the controller button you want for this.", 7),
     SLIDER("Stick dead zone", "How far the left stick must move before it counts.", get_deadzone, set_deadzone, 10, 90, 5),
-    ACTION("Restore default buttons", "X Y RB on top, A B RT on the bottom, Start, and Back for coins.", act_reset_binds),
+    ACTION("Restore default buttons", "X Y RB on top, A B RT on the bottom (X Y Z, A B C on a Saturn pad), Back or LB for coins.", act_reset_binds),
 };
 static const Item k_game[] = {
     TOGGLE("Unlock all characters", "Preston Ajax, Clemence Keliber and Joe Fendi, which the arcade released after 15 to 43 days.", get_unlock, set_unlock),

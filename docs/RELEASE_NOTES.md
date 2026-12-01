@@ -1,5 +1,16 @@
 # ReLayer release notes
 
+## 0.1.4
+
+A small update. Install it over 0.1.3 (settings are kept).
+
+- **The ReLayer icon on the game window.** The title bar, the taskbar and Alt+Tab now show the ReLayer icon
+  (Blair's face) instead of Windows' plain default one.
+- **Linux:** players report that Setup and the game run under Wine, controllers included.
+- For people who build ReLayer themselves from the source code: if the first step (`tools/extract_rom.py`,
+  which unpacks your ROM) hasn't been run, the build now says so plainly instead of stopping with a
+  missing-file error.
+
 ## 0.1.3
 
 New: **Uncensored**, the original Japanese version of the game. Install it over 0.1.2 (settings are kept).

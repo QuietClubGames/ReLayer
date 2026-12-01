@@ -14,6 +14,10 @@ python -m splat split config/main.yaml        # disassemble the main executable 
 python -m splat split config/ovl.yaml         # disassemble the character overlays -> asm/ovl
 ```
 
+Run them in this order, from the repository folder. `extract_rom.py` must come first: everything after it reads
+`baserom/`, including `baserom/filetable.tsv` (the list of files inside the ROM) and `baserom/ovl/`. An installed
+game's `rom/` folder is not a substitute, as it keeps only the five files the game needs to play.
+
 ## The Setup package
 
 `python tools/install/make_package.py --public` makes `dist/public/ReLayer-Setup.zip` (about 80 MB): `Setup.exe`,

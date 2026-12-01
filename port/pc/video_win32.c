@@ -145,12 +145,19 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
 
 int video_init(const char *title, int w, int h) {
 
-    WNDCLASSA wc = {0};
+    WNDCLASSEXA wc = {0};
+    wc.cbSize = sizeof wc;
     wc.lpfnWndProc = wndproc;
     wc.hInstance = GetModuleHandleA(NULL);
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     wc.lpszClassName = "fgtlayer";
-    RegisterClassA(&wc);
+    /* The game's icon (resource 1, tools/install/game.rc) for the title bar, taskbar and Alt+Tab; builds without
+       it keep Windows' default. */
+    wc.hIcon = (HICON)LoadImageA(wc.hInstance, MAKEINTRESOURCEA(1), IMAGE_ICON, GetSystemMetrics(SM_CXICON),
+                                 GetSystemMetrics(SM_CYICON), 0);
+    wc.hIconSm = (HICON)LoadImageA(wc.hInstance, MAKEINTRESOURCEA(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
+                                   GetSystemMetrics(SM_CYSMICON), 0);
+    RegisterClassExA(&wc);
     RECT r = {0, 0, w, h};
     AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
     g_wnd = CreateWindowA("fgtlayer", title, WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT,

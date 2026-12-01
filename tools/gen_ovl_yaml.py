@@ -1,9 +1,17 @@
 #!/usr/bin/env python3
 """Generate config/ovl.yaml: splat config for the 21 slot-1 character overlays (vram 0x8009E000).
 Slot-2 overlays (vram 0x800AE000) are the same code relinked +0x10000 and are built from the same source."""
-import hashlib, os, struct
+import hashlib, os, struct, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VRAM = 0x8009E000
+def need_baserom(*names):
+    """Stop with a plain message when the ROM has not been unpacked yet (tools/extract_rom.py)."""
+    for n in names:
+        if not os.path.exists(os.path.join(ROOT, "baserom", n)):
+            sys.exit("baserom/ is missing or incomplete (no baserom/" + n + "). Run the first build step, "
+                     "python tools/extract_rom.py path/to/fgtlayer.zip, from the repository folder. "
+                     "The installed game's rom/ folder is not enough: it holds only what the game needs to play.")
+need_baserom("filetable.tsv", "prg.bin")
 rows = [l.split("\t") for l in open(os.path.join(ROOT, "baserom/filetable.tsv")).read().splitlines()]
 ovls = [(n, int(o, 16) & 0x7FFFFFFF, int(s, 16)) for n, o, s, _ in rows if n.startswith("OVL/")]
 prg = open(os.path.join(ROOT, "baserom/prg.bin"), "rb").read()

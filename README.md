@@ -134,7 +134,8 @@ In the install folder: `settings.ini` (menu settings), `controls.ini` (controlle
 <summary><b>What do I need to run it?</b></summary>
 
 64-bit Windows (10 or 11 recommended). The high-resolution 3D needs a DirectX 11 graphics card; without one
-the game falls back to the original picture.
+the game falls back to the original picture. On Linux, players report that Setup and the game run under Wine,
+controllers included.
 </details>
 
 <details>

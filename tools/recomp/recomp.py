@@ -24,6 +24,14 @@ from collections import defaultdict
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = os.path.join(ROOT, "build", "recomp")
 
+def need_baserom(*names):
+    """Stop with a plain message when the ROM has not been unpacked yet (tools/extract_rom.py)."""
+    for n in names:
+        if not os.path.exists(os.path.join(ROOT, "baserom", n)):
+            sys.exit("baserom/ is missing or incomplete (no baserom/" + n + "). Run the first build step, "
+                     "python tools/extract_rom.py path/to/fgtlayer.zip, from the repository folder. "
+                     "The installed game's rom/ folder is not enough: it holds only what the game needs to play.")
+
 MAIN_VRAM = 0x801F0000
 OVL_VRAM = (0x8009E000, 0x800AE000)     # slot 1, slot 2
 OVL_SLOT_SIZE = 0x10000
@@ -499,6 +507,10 @@ def load_extra_funcs():
 
 
 def main():
+    need_baserom("main.bin", "filetable.tsv", os.path.join("ovl", "pl00_1.ovl"))
+    if not glob.glob(os.path.join(ROOT, "asm", "main", "**", "*.s"), recursive=True):
+        sys.exit("asm/main is empty. Run the setup steps in docs/DEVELOPING.md first (extract_rom.py, gen_ovl_yaml.py "
+                 "and the two splat commands).")
     os.makedirs(OUT, exist_ok=True)
     for f in glob.glob(os.path.join(OUT, "*.c")):
         os.remove(f)

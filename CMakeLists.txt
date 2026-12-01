@@ -60,6 +60,19 @@ target_compile_options(fgtlayer PRIVATE -Wall -fno-strict-aliasing)
 target_include_directories(fgtlayer PRIVATE port/ui)
 target_link_libraries(fgtlayer PRIVATE recomp gdi32 user32 winmm d3d11 dxgi ole32 windowscodecs)
 
+# The icon and version details (tools/install/game.rc), as Setup builds them; fgtlayer.ico is made from the
+# menu art by make_package.py, so builds without it keep Windows' default icon.
+get_filename_component(FGT_CC_DIR ${CMAKE_C_COMPILER} DIRECTORY)
+find_program(FGT_WINDRES NAMES llvm-windres i686-w64-mingw32-windres windres HINTS ${FGT_CC_DIR})
+if(FGT_WINDRES AND EXISTS ${CMAKE_SOURCE_DIR}/tools/install/fgtlayer.ico)
+  add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/game_rc.o
+    COMMAND ${FGT_WINDRES} --no-preprocess --target=pe-i386 game.rc -O coff -o ${CMAKE_BINARY_DIR}/game_rc.o
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tools/install
+    DEPENDS tools/install/game.rc tools/install/fgtlayer.ico)
+  target_sources(fgtlayer PRIVATE ${CMAKE_BINARY_DIR}/game_rc.o)
+  set_source_files_properties(${CMAKE_BINARY_DIR}/game_rc.o PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+endif()
+
 # Controller mapping test (no hardware needed): ctest --test-dir build/pc
 enable_testing()
 add_executable(pad_map_test tests/pad_map_test.c port/pc/pad_map.c)

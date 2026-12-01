@@ -104,7 +104,7 @@ static const char *const k_graphics[] = {"Enhanced", "Original arcade"};
 static const char *const k_quality[] = {"Auto (keeps 60 fps)", "Performance  2\xC3\x97", "Balanced  3\xC3\x97",
                                         "High  4\xC3\x97", "Ultra  6\xC3\x97", "Extreme  8\xC3\x97"};
 static const char *const k_tex[] = {"Perspective-correct", "Original (PS1 warping)"};
-static const char *const k_filter[] = {"Sharp", "Smooth", "Scanlines"};
+static const char *const k_filter[] = {"Sharp", "Smooth", "Scanlines", "CRT", "CRT (curved)"};
 static const char *const k_levels8[] = {"1  Lowest", "2", "3", "4", "5", "6", "7", "8  Highest"};
 static const char *const k_timer[] = {"Slowest", "Normal", "Fast", "Fastest"};
 static const char *const k_fights[] = {"1", "2", "3", "4", "5"};
@@ -142,7 +142,7 @@ static const Item k_display[] = {
     CHOICE("Graphics", "Enhanced redraws the 3D on your graphics card at high resolution. F9 switches while playing.", get_graphics, set_graphics, k_graphics, NULL),
     CHOICE("Quality", "Auto picks the sharpest setting your PC can hold at 60 fps and steps down if it ever can't.", get_quality, set_quality, k_quality, enhanced_on),
     CHOICE("3D textures", "Perspective-correct removes the warping textures had on the original hardware.", get_textures, set_textures, k_tex, enhanced_on),
-    CHOICE("Screen filter", "Sharp pixels, smooth scaling, or arcade-monitor scanlines.", get_filter, set_filter, k_filter, NULL),
+    CHOICE("Screen filter", "Sharp, smooth, simple scanlines, or the look of an arcade monitor: CRT (flat) or CRT (curved, like the tube's glass).", get_filter, set_filter, k_filter, NULL),
     DCHOICE("Graphics card", "For PCs with more than one. Takes effect after Restart game (System).", get_gpu, set_gpu, count_gpus, name_gpu, NULL),
     TOGGLE("Frame rate counter", "Shows frames per second in the corner of the screen.", get_fps, set_fps),
 };

@@ -1,5 +1,12 @@
 # ReLayer release notes
 
+## 0.1.6
+
+- **CRT screen filter:** menu, Display, Screen filter: **CRT** or **CRT (curved)**. The look of the arcade
+  monitor: soft glowing scanlines, its red-green-blue phosphor stripes and a little glow; the curved one bends
+  the picture like the tube's glass. It works with the sharper 3D and with the original picture. (The same
+  filter as in ReBusters2nd.)
+
 ## 0.1.5
 
 **Almost any controller now works.** Install it over 0.1.4 (settings are kept).

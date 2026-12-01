@@ -20,6 +20,7 @@ extern int g_hd_enabled, g_hd_scale_override, g_hd_affine, g_hd_scale_cap;
 float hd_d3d_gpu_ms(void);
 int hd_d3d_scale(void);
 extern float g_blit_dim, g_blit_blur, g_blit_scan;
+extern int g_blit_crt;
 extern int g_blit_smooth;
 int g_volume = 100;            /* 0-100, mute folded in */
 int g_test_pulse;              /* frames left of a simulated operator test-button press */
@@ -47,6 +48,7 @@ static void apply(int save) {
     g_hd_affine = !g_settings.perspective;
     g_blit_smooth = g_settings.filter == 1;
     g_blit_scan = g_settings.filter == 2 ? 1.0f : 0.0f;
+    g_blit_crt = g_settings.filter == 3 ? 1 : g_settings.filter == 4 ? 2 : 0;
     g_volume = g_settings.mute ? 0 : g_settings.volume;
     if (save) settings_save(&g_settings, "settings.ini");
     /* the log notes every change of the picture settings, so a report of a display problem shows what was set */

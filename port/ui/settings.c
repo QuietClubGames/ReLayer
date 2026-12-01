@@ -28,7 +28,7 @@ static const struct { const char *key; size_t ofs; int lo, hi; } k_fields[] = {
     {"enhanced_graphics", offsetof(Settings, enhanced), 0, 1},
     {"quality", offsetof(Settings, quality), 0, 5},
     {"perspective_correct", offsetof(Settings, perspective), 0, 1},
-    {"screen_filter", offsetof(Settings, filter), 0, 2},
+    {"screen_filter", offsetof(Settings, filter), 0, 4},
     {"graphics_card", offsetof(Settings, gpu), 0, 16},
     {"show_fps", offsetof(Settings, show_fps), 0, 1},
     {"volume", offsetof(Settings, volume), 0, 100},

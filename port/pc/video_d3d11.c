@@ -28,6 +28,7 @@ static ID3D11SamplerState *samp, *samp_linear;
 static D3DCompileFn g_compile;
 static ID3D11Buffer *blit_cb;
 float g_blit_dim, g_blit_blur, g_blit_scan;      /* set by the platform layer each frame */
+int g_blit_crt;                                  /* 0 off, 1 CRT, 2 CRT (curved) */
 int g_blit_smooth;
 static const char *g_save_backbuffer;            /* save the next presented frame here (tests) */
 void ui_d3d_render(int w, int h);
@@ -39,15 +40,45 @@ static int g_need_resize;      /* entering or leaving exclusive full screen: the
 static HWND wnd;
 static UINT sync_interval;
 
-/* Final picture: optional backdrop (darken + blur + desaturate behind the menu) and scanline filter. */
+/* Final picture: optional backdrop (darken + blur + desaturate behind the menu) and screen filter.
+ *
+ * CRT (crt > 0; the same as ReBusters2nd's, in the manner of Timothy Lottes' public-domain CRT shader; the
+ * better-known CRT-Royale and CRT-Guest-Advanced are GPL, which this MIT project can't take in): the arcade
+ * monitor's 240 lines as beams with a soft gaussian edge, so bright lines swell and the gaps between them darken;
+ * a slight glow of the neighbourhood; an aperture-grille pattern of red, green and blue stripes on the screen's
+ * own pixels; worked in linear light (colour squared) and back. crt = 2 also bends the picture as a tube's glass
+ * does, with rounded, shaded corners. It works on the high-resolution picture too: the beams are the arcade's
+ * 240 lines, whatever the picture's own size. */
 static const char k_shader[] =
     "Texture2D t0 : register(t0); SamplerState s0 : register(s0); SamplerState s1 : register(s1);\n"
-    "cbuffer B : register(b0) { float dim; float blur; float scan; float lines; float2 texel; float2 pad; };\n"
+    "cbuffer B : register(b0) { float dim; float blur; float scan; float lines; float2 texel; float crt; float pad; };\n"
     "struct V { float4 pos : SV_Position; float2 uv : TEXCOORD0; };\n"
     "V vs(uint id : SV_VertexID) { V o; float2 uv = float2((id << 1) & 2, id & 2);\n"
     "  o.uv = uv; o.pos = float4(uv * float2(2, -2) + float2(-1, 1), 0, 1); return o; }\n"
+    "float2 warp(float2 uv) { float2 d = uv * 2 - 1; d *= float2(1 + d.y * d.y * 0.031, 1 + d.x * d.x * 0.041); return d * 0.5 + 0.5; }\n"
+    "float3 lin(float2 uv) { float3 c = t0.Sample(s1, uv).rgb; return c * c; }\n"
+    "float3 crt_colour(float4 pos, float2 uv) {\n"
+    "  float y = uv.y * lines - 0.5, fy = frac(y), yc = floor(y);\n"
+    "  float3 a = lin(float2(uv.x, (yc + 0.5) / lines)), b = lin(float2(uv.x, (yc + 1.5) / lines));\n"
+    "  float3 col = a * exp2(-8.0 * fy * fy) + b * exp2(-8.0 * (1 - fy) * (1 - fy));\n"
+    "  float2 px = float2(1.0 / 512.0, 1.0 / lines);\n"
+    "  float3 glow = 0; [unroll] for (int k = -2; k <= 2; k++) [unroll] for (int j = -1; j <= 1; j++)\n"
+    "    glow += lin(uv + float2(k * 2, j * 2) * px);\n"
+    "  col += glow * (0.16 / 15.0);\n"
+    "  float m = fmod(floor(pos.x), 3.0);\n"
+    "  float3 mask = float3(0.72, 0.72, 0.72);\n"
+    "  if (m < 0.5) mask.r = 1.12; else if (m < 1.5) mask.g = 1.12; else mask.b = 1.12;\n"
+    "  col *= mask * 1.38;\n"
+    "  return sqrt(max(col, 0)); }\n"
     "float4 ps(V i) : SV_Target {\n"
-    "  float3 c = t0.Sample(s0, i.uv).rgb;\n"
+    "  float3 c;\n"
+    "  if (crt > 0) {\n"
+    "    float2 uv = crt > 1.5 ? warp(i.uv) : i.uv;\n"
+    "    if (uv.x < 0 || uv.y < 0 || uv.x > 1 || uv.y > 1) return float4(0, 0, 0, 1);\n"
+    "    c = crt_colour(i.pos, uv);\n"
+    "    if (crt > 1.5) { float2 e = min(uv, 1 - uv) * float2(4.0 / 3.0, 1);\n"
+    "      c *= saturate(min(e.x, e.y) * 40); float2 d = uv * 2 - 1; c *= 1 - 0.12 * dot(d, d); }\n"
+    "  } else c = t0.Sample(s0, i.uv).rgb;\n"
     "  if (blur > 0) { float3 acc = 0; [unroll] for (int y = -3; y <= 3; y++) [unroll] for (int x = -3; x <= 3; x++)\n"
     "      acc += t0.Sample(s1, i.uv + float2(x, y) * texel * 2.5).rgb;\n"
     "    c = lerp(c, acc / 49.0, blur); }\n"
@@ -397,7 +428,7 @@ int d3d_blit_and_present(ID3D11ShaderResourceView *picture, int linear) {
             float *f = (float *)m.pData;
             f[0] = g_blit_dim; f[1] = g_blit_blur; f[2] = g_blit_scan; f[3] = 240.0f;
             f[4] = td.Width ? 1.0f / (float)td.Width : 0; f[5] = td.Height ? 1.0f / (float)td.Height : 0;
-            f[6] = f[7] = 0;
+            f[6] = (float)g_blit_crt; f[7] = 0;
             ID3D11DeviceContext_Unmap(ctx, (ID3D11Resource *)blit_cb, 0);
         }
     }

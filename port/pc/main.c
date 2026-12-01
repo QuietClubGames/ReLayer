@@ -338,7 +338,7 @@ static void stress_tick(void) {
             if (++t < wait) return;
             t = 0;
             wait = 20;
-            int total = 3 * 7 * 3 * 3;
+            int total = 3 * 7 * 5 * 3;
             if (getenv("FGT_STRESS_ALTTAB") && c < total) c = total + 6;   /* only the focus test */
             if (c >= total + 6 && c < total + 6 + 20) {   /* exclusive full screen, focus away and back 10 times */
                 if (c == total + 6) { g_settings.display_mode = DISPLAY_EXCLUSIVE; menu_host_apply(); }
@@ -359,13 +359,13 @@ static void stress_tick(void) {
             }
             int v = c++;
             g_settings.aspect = v % 3; v /= 3;
-            g_settings.filter = v % 3; v /= 3;
+            g_settings.filter = v % 5; v /= 5;
             int q = v % 7; v /= 7;         /* 0-5 quality with enhanced graphics, 6 = original graphics */
             g_settings.enhanced = q < 6;
             if (q < 6) g_settings.quality = q;
             g_settings.display_mode = v;
             menu_host_apply();
-            if (c % 9 == 1) rt_log("stress combo %d/%d at frame %llu", c, total, (unsigned long long)g_frame);
+            if (c % 15 == 1) rt_log("stress combo %d/%d at frame %llu", c, total, (unsigned long long)g_frame);
             return;
         }
     }
@@ -724,12 +724,12 @@ static void ui_demo(const char *prefix) {
         rt_log("ui demo done");
         exit(0);
     }
-    if (getenv("FGT_UI_DEMO_FILTER")) {            /* the menu's screen filter: Sharp -> Smooth -> Scanlines -> Sharp */
-        static const char *names[] = {"f1_smooth", "f2_scanlines", "f3_sharp"};
+    if (getenv("FGT_UI_DEMO_FILTER")) {            /* the menu's screen filter: Sharp -> Smooth -> Scanlines -> CRT -> CRT (curved) -> Sharp */
+        static const char *names[] = {"f1_smooth", "f2_scanlines", "f3_crt", "f4_crt_curved", "f5_sharp"};
         if (getenv("FGT_UI_DEMO_FILTER")[0] == 'b') { video_apply_display(DISPLAY_BORDERLESS, saved.window_size, 0); demo_frames(90); }
         if (strchr(getenv("FGT_UI_DEMO_FILTER"), 'x')) { video_apply_display(DISPLAY_EXCLUSIVE, saved.window_size, 0); demo_frames(120); }
         if (strchr(getenv("FGT_UI_DEMO_FILTER"), 'o')) { extern int g_hd_enabled; g_settings.enhanced = 0; g_hd_enabled = 0; demo_frames(30); }
-        for (int k = 0; k < 3; k++) {
+        for (int k = 0; k < 5; k++) {
             ui_menu_toggle(UI_DEV_PAD);
             demo_frames(30);
             if (k == 0) for (int i = 0; i < 7; i++) { ui_key(UI_DOWN, UI_DEV_PAD); demo_frames(3); }   /* Screen filter (the menu

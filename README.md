@@ -24,7 +24,7 @@ An unofficial PC port of Arika's 1998 arcade fighter.
 | | |
 |---|---|
 | **Sharper 3D** | Redrawn on your graphics card at up to 8x the arcade's resolution, without the original's wobbling polygons and warping textures. Or keep the original picture (F9 switches). |
-| **Your screen, your way** | Window, borderless or exclusive full screen; 4:3, stretched or pixel-perfect scaling; sharp, smooth or scanline filter. |
+| **Your screen, your way** | Window, borderless or exclusive full screen; 4:3, stretched or pixel-perfect scaling; sharp, smooth, scanlines, or the look of an arcade monitor (**CRT**, flat or curved). |
 | **Controllers** | Almost any controller, for two players: Xbox, PlayStation, Switch, 8BitDo, Saturn and Mega Drive / Genesis pads on USB adapters, arcade sticks. Keyboard too, and button remapping. |
 | **Uncensored** | The original Japanese version, unlocked from the ROM you already have: real blades for Sessyu and Janis, red hit sparks, Blair's original costume and the rest of what the World version toned down. Switch it off for the World version. |
 | **Arcade settings** | Difficulty, damage, round timer, rounds and free play, all from an in-game menu, plus an option to unlock the three time-release characters from the start. |
@@ -60,7 +60,7 @@ pad), or **Tab** / **Esc** on the keyboard. The game pauses while the menu is op
 
 | Page | What's there |
 |---|---|
-| **Display** | Window / borderless / exclusive full screen, window size, monitor, picture shape, enhanced or original graphics, quality, screen filter, frame-rate counter |
+| **Display** | Window / borderless / exclusive full screen, window size, monitor, picture shape, enhanced or original graphics, quality, screen filter (sharp, smooth, scanlines, CRT, CRT curved), frame-rate counter |
 | **Audio** | Volume, mute |
 | **Controls** | Remap any button, stick dead zone, restore defaults |
 | **Game** | Unlock all characters, uncensored, free play, difficulty, damage, round timer, rounds and the arcade's other settings |

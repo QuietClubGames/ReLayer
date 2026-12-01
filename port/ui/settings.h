@@ -13,7 +13,7 @@ typedef struct {
     int enhanced;         /* 1 = high-resolution renderer, 0 = original picture */
     int quality;          /* QUALITY_* (render scale; Auto adapts to keep 60 fps) */
     int perspective;      /* 1 = perspective-correct textures, 0 = PS1 warping */
-    int filter;           /* 0 sharp, 1 smooth, 2 scanlines */
+    int filter;           /* 0 sharp, 1 smooth, 2 scanlines, 3 CRT, 4 CRT (curved) */
     int gpu;              /* 0 = automatic (fastest), else 1-based adapter number; applies after restart */
     int show_fps;
     int volume;           /* 0-100 */

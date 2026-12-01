@@ -59,7 +59,7 @@ menu. Settings are saved to `settings.ini`, button mapping to `controls.ini`.
 
 | Page | Options |
 |---|---|
-| Display | window / borderless full screen / exclusive full screen, window size, monitor, picture shape (arcade 4:3, stretch, whole-number scale), enhanced or original graphics, quality (Auto or a fixed 2x-8x), 3D texture correction, screen filter (sharp / smooth / scanlines), graphics card, frame-rate counter |
+| Display | window / borderless full screen / exclusive full screen, window size, monitor, picture shape (arcade 4:3, stretch, whole-number scale), enhanced or original graphics, quality (Auto or a fixed 2x-8x), 3D texture correction, screen filter (sharp / smooth / scanlines / CRT / CRT curved: the final-picture shader in video_d3d11.c, the same CRT as ReBusters2nd's), graphics card, frame-rate counter |
 | Audio | volume, mute |
 | Controls | button remapping ("press the button you want"), stick dead zone, restore defaults |
 | Game | unlock all characters, free play, difficulty, damage, round timer, fights per game (1 player / versus), character change on continue / in versus, attract-mode music, event mode |

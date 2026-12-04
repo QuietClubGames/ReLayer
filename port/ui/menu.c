@@ -514,12 +514,13 @@ static void quitbox_key(int key) {
 }
 
 /* The SAVES page: A / Enter loads the chosen slot and goes back to the game, X / F5 saves the moment the menu was
- * opened into it (a filled slot asks for a second press), Y / Delete deletes (also with a second press). The slot
+ * opened into it, replacing what was there at once (the owner's choice: never ask), Y / Delete deletes (after a
+ * second press). The slot
  * used last here becomes the quick slot. */
 static void saves_key(int key) {
     const int n = g_slot_cur + 1, armed = g_slot_armed;
     const int st = H->slot_state(n), allowed = H->slots_allowed();
-    if (key != UI_X && key != UI_Y) g_slot_armed = 0;
+    if (key != UI_Y) g_slot_armed = 0;
     switch (key) {
     case UI_LEFT: g_slot_cur = (g_slot_cur / 4) * 4 + (g_slot_cur % 4 + 3) % 4; break;
     case UI_RIGHT: g_slot_cur = (g_slot_cur / 4) * 4 + (g_slot_cur % 4 + 1) % 4; break;
@@ -534,7 +535,6 @@ static void saves_key(int key) {
         break;
     case UI_X:
         if (!allowed) break;
-        if (st != 0 && armed != 'X') { g_slot_armed = 'X'; break; }
         g_slot_armed = 0;
         H->slot_select(n);
         H->slot_save(n);
@@ -891,8 +891,7 @@ static void draw_saves(float px, float py, float W, float Hh, float a) {
     uip_rect(px + 40, fy, W - 80, 1, 0, fade(COL_LINE, a), fade(COL_LINE, a), 0, 0, 0);
     char help[400];
     const int n = g_slot_cur + 1, pad = g_device == UI_DEV_PAD;
-    if (g_slot_armed == 'X') snprintf(help, sizeof help, "Press %s again to replace the save in slot %d.", pad ? "X" : "F5", n);
-    else if (g_slot_armed == 'Y') snprintf(help, sizeof help, "Press %s again to delete the save in slot %d.", pad ? "Y" : "Delete", n);
+    if (g_slot_armed == 'Y') snprintf(help, sizeof help, "Press %s again to delete the save in slot %d.", pad ? "Y" : "Delete", n);
     else if (!allowed) snprintf(help, sizeof help, "Save states would make the two players' games different, so they are off in online play.");
     else {
         const char *k[5];

@@ -997,6 +997,11 @@ static void ui_demo(const char *prefix_env) {
         ui_key(UI_OK, UI_DEV_PAD);
         demo_frames(30);
         demo_shot(prefix, "menu_saves");
+        demo_frames_ss = 1;                        /* (saves from the page are made where the paused menu loop makes them) */
+        ui_key(UI_X, UI_DEV_PAD);                  /* X on a filled slot: saved at once (no second press) */
+        demo_frames(30);
+        demo_frames_ss = 0;
+        demo_shot(prefix, "menu_saves_x");
         ui_key(UI_BACK, UI_DEV_PAD);
         ui_key(UI_DOWN, UI_DEV_PAD);               /* Peek on Picture, Screen filter */
         ui_key(UI_OK, UI_DEV_PAD);

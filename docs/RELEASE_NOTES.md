@@ -1,5 +1,11 @@
 # ReLayer release notes
 
+## 0.1.8
+
+- On the save states page, **X** (F5) now saves into a slot straight away, even if it already has a save
+  (it used to ask you to press again first). Deleting with **Y** (Delete) still asks. Quick save is
+  unchanged.
+
 ## 0.1.7
 
 **Save states, widescreen, a new menu, every costume, and online versus (experimental).** Install it over 0.1.6

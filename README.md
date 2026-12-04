@@ -113,8 +113,8 @@ keys use.
 | Undo a load (press again to redo it) | Back + LT | F4 |
 | The save states page | Back + Y | F1 |
 
-On the save states page: **A** (Enter) loads the slot, **X** (F5) saves the paused moment into it, **Y**
-(Delete) deletes it; X and Y ask you to press again first if the slot already has a save. All of these
+On the save states page: **A** (Enter) loads the slot, **X** (F5) saves the paused moment into it straight
+away (replacing any save already there), **Y** (Delete) deletes it after a second press. All of these
 can be changed in **Controls**, under **Show: Save states**, including the button you hold (Back, Start or a
 stick click). While Back is held, the game ignores the buttons that go with it; Back pressed on its own still
 inserts a coin.

@@ -15,10 +15,18 @@ int d3d_take_repeats(void);                         /* refreshes that repeated a
 int d3d_repeats_total(void);                        /* running count of missed refreshes (-1: can't tell) */
 
 /* Where the picture goes inside a cw x ch client area: the arcade monitor is 4:3, so keep that shape and
- * leave black bars on the sides (or top/bottom) instead of stretching. */
+ * leave black bars on the sides (or top/bottom) instead of stretching. Widescreen (3): a 16:9 area, which a wide
+ * fight fills; other pictures go in its middle 4:3 (picture_rect_43). */
 extern int g_aspect_mode;
 static inline void picture_rect(int cw, int ch, int *x, int *y, int *w, int *h) {
     if (g_aspect_mode == 1) { *x = 0; *y = 0; *w = cw; *h = ch; return; }      /* stretch to fill */
+    if (g_aspect_mode == 3) {
+        if (cw * 9 >= ch * 16) { *h = ch; *w = ch * 16 / 9; }
+        else { *w = cw; *h = cw * 9 / 16; }
+        *x = (cw - *w) / 2;
+        *y = (ch - *h) / 2;
+        return;
+    }
     if (cw * 3 >= ch * 4) { *h = ch; *w = ch * 4 / 3; }
     else { *w = cw; *h = cw * 3 / 4; }
     if (g_aspect_mode == 2 && *h >= 240) {           /* 4:3 at a whole-number multiple of 240 lines */
@@ -27,4 +35,8 @@ static inline void picture_rect(int cw, int ch, int *x, int *y, int *w, int *h) 
     }
     *x = (cw - *w) / 2;
     *y = (ch - *h) / 2;
+}
+static inline void picture_rect_43(int cw, int ch, int *x, int *y, int *w, int *h) {
+    picture_rect(cw, ch, x, y, w, h);
+    if (g_aspect_mode == 3) { int w43 = *h * 4 / 3; *x += (*w - w43) / 2; *w = w43; }
 }

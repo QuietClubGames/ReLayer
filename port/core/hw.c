@@ -7,13 +7,17 @@
 #include "gpu.h"
 #include "log.h"
 #include "s12sound.h"
+#include "gte_precise.h"
 #include "h8.h"
 #include <stdio.h>
+#include "gamestate.h"   /* last: what follows is part of the saved game machine */
 
 uint8_t g_ram[RAM_SIZE];
 uint8_t g_scratch[SCRATCH_SIZE];
+GAMESTATE_END        /* the ROMs, loaded at start: not part of the machine (a save file must not hold their addresses) */
 uint8_t *g_prg_rom;
 uint8_t *g_banked_rom;
+GAMESTATE_BEGIN
 uint32_t g_banked_size;
 uint64_t g_frame;
 int32_t g_budget;
@@ -190,6 +194,7 @@ static void eeprom_load(void) {
     if (f) { fread(g_eeprom, 1, sizeof g_eeprom, f); fclose(f); }
 }
 uint8_t eeprom_get(int idx) { eeprom_load(); return g_eeprom[idx & 0x7FF]; }
+uint8_t *eeprom_data(void) { eeprom_load(); return g_eeprom; }
 void eeprom_set(int idx, uint8_t v) {
     eeprom_load();
     if (g_eeprom[idx & 0x7FF] != v) { g_eeprom[idx & 0x7FF] = v; g_eeprom_dirty = 1; }
@@ -339,6 +344,7 @@ static void prof_dump(void) {
 #define H8_STATES_PER_SLICE (S12SND_H8_HZ / 60 / SLICES_PER_FRAME)
 #define VBLANK_SLICES 6          /* ~23 of 263 lines */
 
+uint32_t g_vblank_pc;            /* the game loop the last frame boundary arrived in (save states) */
 void service_events(uint32_t loop_pc) {
     g_budget = BUDGET_PER_SLICE;
     prof_hit(loop_pc);
@@ -348,6 +354,8 @@ void service_events(uint32_t loop_pc) {
     if (++g_slices >= SLICES_PER_FRAME) {
         g_slices = 0;
         g_frame++;
+        g_vblank_pc = loop_pc;
+        gte_vblank();             /* (widescreen: is a 3D scene on?) */
         gpu_vblank();
         if (g_frame % 60 == 0) eeprom_flush();
         plat_vblank();

@@ -5,6 +5,7 @@
 #include "gpu.h"
 #include "gpu_raster.h"
 #include <stdlib.h>
+#include "gamestate.h"   /* last: what follows is part of the saved game machine */
 
 #define VRAM_W 1024
 #define VRAM_H 1024
@@ -230,8 +231,11 @@ void raster_rect(const uint32_t *w) {
     int r = (int)(w[0] & 0xFF), g = (int)((w[0] >> 8) & 0xFF), b = (int)((w[0] >> 16) & 0xFF);
     if (!tex) cmd &= ~1u;
     int fx = rs.flip_x ? -1 : 1, fy = rs.flip_y ? -1 : 1;
-    for (int y = 0; y < hh; y++)
-        for (int x = 0; x < ww; x++)
+    /* only the part inside the drawing area (plot() would reject the rest pixel by pixel) */
+    int ya = rs.clip_y1 - y0 > 0 ? rs.clip_y1 - y0 : 0, yb = rs.clip_y2 - y0 + 1 < hh ? rs.clip_y2 - y0 + 1 : hh;
+    int xa = rs.clip_x1 - x0 > 0 ? rs.clip_x1 - x0 : 0, xb = rs.clip_x2 - x0 + 1 < ww ? rs.clip_x2 - x0 + 1 : ww;
+    for (int y = ya; y < yb; y++)
+        for (int x = xa; x < xb; x++)
             plot(x0 + x, y0 + y, r, g, b, u0 + x * fx, v0 + y * fy, cmd, &t);
 }
 

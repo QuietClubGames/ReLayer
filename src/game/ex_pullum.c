@@ -23,6 +23,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include "gamestate.h"   /* last: what follows is part of the saved game machine */
 
 int roster_is_extra(uint32_t player);
 const char *extra_dir(void);
@@ -155,8 +156,10 @@ static void disable_donor_commands(uint32_t block) {
  * copy's header words 5-9 (the AI tables the engine reads, 802824CC) pointed at it. "EXAI", u32 offsets of words
  * 5-9, u32 relocation count, u32 relocations, data. */
 #define AI_BASE(side) (0x8038E000u + 0x8000u * (uint32_t)(side))
+GAMESTATE_END        /* a file read once: not part of the machine */
 static uint8_t *g_ai_file;
 static long g_ai_size = -1;
+GAMESTATE_BEGIN
 static uint32_t ai_rd32(const uint8_t *b) { return (uint32_t)b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24; }
 
 static void ai_apply(uint32_t block, int side) {
@@ -1401,8 +1404,10 @@ static void ob_grab(uint32_t ob) {
  * NEW_CHARACTER_SLOT.md 2.4). */
 #define BANKS(side) ((side) ? 0x802DCAB8u : 0x802DCAA4u)
 #define VIEW_BASE(side) (0x8036E000u + 0x10000u * (uint32_t)(side))
+GAMESTATE_END        /* a file read once: not part of the machine */
 static uint8_t *g_view_file;
 static long g_view_size = -1;
+GAMESTATE_BEGIN
 static uint32_t g_common[2], g_view_built[2], g_view_at[2][2];   /* the shared banks; what each view was built on */
 
 static int view_load(void) {

@@ -12,17 +12,20 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "gamestate.h"   /* last: what follows is part of the saved game machine */
 
 #define OUT_RATE 88200
 #define PER_SIDE 5                 /* 1 voice + 4 effects */
 #define GAIN 28                    /* of 256: her samples peak near full scale. 56 matched the peaks of Fighting Layer's voices (~9000) but sounded too loud in play; half that */
 
 typedef struct { uint32_t offset, frames, rate; uint8_t volume, kind; } Sample;
-typedef struct { const int16_t *pcm; uint32_t frames, pos, step; int left, right; } Channel;   /* pos/step 16.16 */
+typedef struct { uint32_t pcm, frames, pos, step; int left, right; } Channel;   /* pcm: byte offset in g_pcm; pos/step 16.16 */
 
+GAMESTATE_END        /* the sample file, loaded at start: not part of the machine (a save file must not hold its address) */
 static Sample *g_samples;
 static int g_count;
 static int16_t *g_pcm;
+GAMESTATE_BEGIN
 static Channel g_ch[2 * PER_SIDE];
 static int g_next[2];
 
@@ -74,7 +77,7 @@ void exsnd_play(int side, int id, int pan) {
     if (pan < -63) pan = -63;
     if (pan > 63) pan = 63;
     Channel *ch = &g_ch[c];
-    ch->pcm = (const int16_t *)((const uint8_t *)g_pcm + s->offset);
+    ch->pcm = s->offset;
     ch->frames = s->frames;
     ch->pos = 0;
     ch->step = (uint32_t)(((uint64_t)s->rate << 16) / OUT_RATE);
@@ -86,12 +89,13 @@ void exsnd_play(int side, int id, int pan) {
 void exsnd_mix(int16_t *stereo, int frames) {
     for (int c = 0; c < 2 * PER_SIDE; c++) {
         Channel *ch = &g_ch[c];
-        if (!ch->frames) continue;
+        if (!ch->frames || !g_pcm) continue;
+        const int16_t *pcm = (const int16_t *)((const uint8_t *)g_pcm + ch->pcm);
         for (int i = 0; i < frames; i++) {
             uint32_t k = ch->pos >> 16;
             if (k + 1 >= ch->frames) { ch->frames = 0; break; }
             int frac = (int)(ch->pos & 0xFFFF);
-            int x = ch->pcm[k] + (((ch->pcm[k + 1] - ch->pcm[k]) * frac) >> 16);
+            int x = pcm[k] + (((pcm[k + 1] - pcm[k]) * frac) >> 16);
             int l = stereo[2 * i] + ((x * ch->left) >> 15), r = stereo[2 * i + 1] + ((x * ch->right) >> 15);
             stereo[2 * i] = (int16_t)(l > 32767 ? 32767 : l < -32768 ? -32768 : l);
             stereo[2 * i + 1] = (int16_t)(r > 32767 ? 32767 : r < -32768 ? -32768 : r);

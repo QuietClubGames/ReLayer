@@ -29,7 +29,6 @@ import time
 SRC = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EXE_NAME = "ReLayer.exe"
 ROM_FILES = ["prg.bin", "banked.bin", "main.bin", "sound.bin", "wave.bin"]   # what the game reads at run time
-LIBS = ["gdi32", "user32", "winmm", "d3d11", "dxgi", "ole32", "windowscodecs"]
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)   # no console windows flashing up under Setup
 SKIP = {".git", "baserom", "assets", "assets_split", "asm", "build", "dist", "work", "screenshots", "tests",
         "__pycache__", ".splache", ".claude", "_build"}
@@ -158,13 +157,22 @@ def icon_object(work, clang):
     return [obj]
 
 
+def system_libs():
+    """The Windows libraries the game links with, read from CMakeLists.txt so this list never drifts from the
+    developer build (it did once: online play needs ws2_32)."""
+    text = open(os.path.join(SRC, "CMakeLists.txt"), encoding="utf-8").read()
+    m = re.search(r"target_link_libraries\(fgtlayer\s+PRIVATE\s+(.*?)\)", text, re.S)
+    return [l for l in m.group(1).split() if l != "recomp"]
+
+
 def link(work, clang, objs, exe):
     objs = objs + icon_object(work, clang)
     rsp = os.path.join(work, "build", "link.rsp")
     with open(rsp, "w") as f:
         for o in objs:
             f.write('"' + o.replace("\\", "/") + '"\n')
-    cmd = [clang, "-O2", "-mwindows", "@" + rsp, "-o", exe] + ["-l" + l for l in LIBS]
+    # no address randomisation: save state files hold return addresses into the program (port/pc/savestates.c)
+    cmd = [clang, "-O2", "-mwindows", "-Wl,--disable-dynamicbase", "@" + rsp, "-o", exe] + ["-l" + l for l in system_libs()]
     run(cmd, work, "Linking the game")
 
 
@@ -240,6 +248,12 @@ def main():
             shutil.copyfile(os.path.join(SRC, "tools", "install", "sdl", f), os.path.join(dest, f))
         except OSError as e:
             say(f"{f} not installed ({e}); Xbox controllers only")
+    fan = os.path.join(SRC, "tools", "install", "fanart")   # fan art for the menu (Menu pictures: Fan art / Mixed)
+    if os.path.isdir(fan):
+        os.makedirs(os.path.join(dest, "fanart"), exist_ok=True)
+        for f in os.listdir(fan):
+            if f.lower().endswith((".png", ".jpg", ".jpeg")):
+                shutil.copyfile(os.path.join(fan, f), os.path.join(dest, "fanart", f))
     if extra:                                        # the extra fighter, made fresh: replaces an older one
         shutil.rmtree(os.path.join(dest, "extra"), ignore_errors=True)
         shutil.copytree(extra, os.path.join(dest, "extra"))

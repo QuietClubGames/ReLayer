@@ -28,6 +28,7 @@ typedef struct {
     uint16_t *gen_snap[HD_MAX_GEN];
     uint8_t tex_used[64 * 64 / 8];   /* VRAM read as texture/CLUT by this generation, in 16x16 blocks */
     int any_used;
+    int32_t wide_x;     /* g_gte_wide_x when this frame was started */
 } Region;
 
 static void mark_used(Region *r, int x, int y, int w, int h) {
@@ -55,6 +56,7 @@ static int used_in(const Region *r, int x, int y, int w, int h) {
 }
 
 static void new_frame(Region *r) {
+    r->wide_x = g_gte_wide_x;
     r->gen = 0;
     r->any_used = 0;
     memset(r->tex_used, 0, sizeof r->tex_used);
@@ -179,7 +181,7 @@ static void record_poly(Region *r, const uint32_t *w) {
         if (!p) return;
         p->kind = HD_TRI;
         p->flags = (uint16_t)((tex ? HD_TEX : 0) | ((tex && (cmd & 1)) ? HD_RAW : 0) | ((cmd & 2) ? HD_SEMI : 0) |
-                              (gour ? HD_GOURAUD : 0));
+                              (gour ? HD_GOURAUD : 0) | ((a->w > 0 || b->w > 0 || c->w > 0) ? HD_GTE : 0));
         set_texture(p, tex ? page : rs->texpage, clut);
         p->v[0] = *a; p->v[1] = *b; p->v[2] = *c;
         mark_texture(r, p, 3);
@@ -309,6 +311,12 @@ void hd_vram_written(int x, int y, int w, int h) {
     }
 }
 
+int32_t gpu_hd_shown_wide_x(void) {
+    for (int i = 0; i < MAX_REGIONS; i++)
+        if (regions[i].used && regions[i].x == disp_x && regions[i].y == disp_y && regions[i].wide_x) return regions[i].wide_x;
+    return 4096;
+}
+
 const HdFrame *gpu_hd_frame(void) {
     for (int i = 0; i < MAX_REGIONS; i++) {
         Region *r = &regions[i];
@@ -321,6 +329,7 @@ const HdFrame *gpu_hd_frame(void) {
             for (int g = 0; g < r->gen; g++) r->frame.vram[g] = r->gen_snap[g];
             r->frame.vram[r->gen] = r->snap;
             r->frame.ngen = r->gen + 1;
+            r->frame.wide_x = r->wide_x ? r->wide_x : 4096;
             {   /* FGT_HD_STATS: how vertices were matched to their unrounded positions, every 5 seconds */
                 static int on = -1, n;
                 if (on < 0) on = getenv("FGT_HD_STATS") != NULL;
@@ -329,12 +338,18 @@ const HdFrame *gpu_hd_frame(void) {
                     st_found = st_none = 0;
                 }
             }
-            {   /* DEBUG: FGT_HD_DUMP=<frame> writes the frame's primitives to hd_dump.txt */
+            {   /* DEBUG: FGT_HD_DUMP=<frame>[:<count>] writes the frames' primitives to hd_dump.txt (hd_dump_<frame>.txt) */
                 extern uint64_t g_frame;
-                static long dumpf = -2;
-                if (dumpf == -2) { const char *e = getenv("FGT_HD_DUMP"); dumpf = e ? atol(e) : -1; }
-                if (dumpf >= 0 && (long)g_frame == dumpf) {
-                    FILE *f = fopen("hd_dump.txt", "w");
+                static long dumpf = -2, dumpn = 1;
+                if (dumpf == -2) {
+                    const char *e = getenv("FGT_HD_DUMP");
+                    dumpf = e ? atol(e) : -1;
+                    if (e && strchr(e, ':')) dumpn = atol(strchr(e, ':') + 1);
+                }
+                if (dumpf >= 0 && (long)g_frame >= dumpf && (long)g_frame < dumpf + dumpn) {
+                    char name[64];
+                    if (dumpn > 1) snprintf(name, sizeof name, "hd_dump_%ld.txt", (long)g_frame); else snprintf(name, sizeof name, "hd_dump.txt");
+                    FILE *f = fopen(name, "w");
                     for (int k = 0; f && k < r->count; k++) {
                         const HdPrim *p = &r->prims[k];
                         fprintf(f, "%d kind=%d flags=%d semi=%d depth=%d gen=%d tx=%d ty=%d cx=%d cy=%d", k, p->kind, p->flags, p->semi_mode, p->depth, p->gen, p->tx, p->ty, p->cx, p->cy);

@@ -32,6 +32,7 @@ FILES = os.path.join(OUT, "files")
 SOURCE_PREFIXES = ("CMakeLists.txt", "config/", "port/", "src/", "tools/extract_rom.py", "tools/gen_ovl_yaml.py",
                    "tools/recomp/", "tools/install/build_from_rom.py", "tools/install/game.rc",
                    "tools/install/sdl/",                     # SDL2.dll + gamecontrollerdb.txt: most controllers
+                   "tools/install/fanart/",                  # Blair Dame fan art for the menu (the artist's gift)
                    "tools/sfex/", "tools/portraits.py")   # tools/sfex: Pullum from the player's sfex2p.zip
 SOURCE_SKIP = ("config/ovl.yaml", "config/undefined_")
 if PUBLIC:                                                    # the extra fighter's tools stay out
@@ -244,29 +245,48 @@ Everything it needs is in the "files" folder; nothing is downloaded. You can del
 
 THE MENU
 --------
-Controller: press Back and Start together (on Xbox Series / One pads: View + Menu).
-Keyboard: Tab or Esc.
-The game pauses while the menu is open.
-  Controller: D-pad or stick to move, A to choose, B to go back, LB / RB to switch pages, Start to close.
-  Keyboard: arrows to move, Enter to choose, Esc to go back, Q / E to switch pages, Tab to close.
-Pages:
-  Display   window / borderless / exclusive full screen, window size, monitor, picture shape (4:3,
-            stretch, whole-number), enhanced or original graphics, quality, screen filter
-            (sharp / smooth / scanlines), frame-rate counter
-  Audio     volume, mute
-  Controls  remap any button ("press the button you want"), stick dead zone, restore defaults
-  Game      unlock all characters (on by default), free play, difficulty, damage, round timer,
-            rounds, and the arcade's other settings
-  System    resume, the arcade's operator menu, restart, quit
-Settings are saved in settings.ini, controller buttons in controls.ini (both in the install folder).
+Controller: press Back and Start together (on Xbox Series / One pads: View + Menu; Saturn pad: L + Start).
+Keyboard: Tab or Esc. The game pauses while the menu is open.
+Up and down choose a section on the left (its page shows dimmed); A goes in, B comes back out. B on the
+section list, or Start from anywhere, goes back to the game. LB / RB jump between sections.
+  Keyboard: arrows, Enter to go in, Esc to come back, Q / E for sections, Tab back to the game.
+  Mouse: turn on System > Menu mouse, then point, click, right click to go back, the wheel to move.
+  Peek: hold Y (P, or the middle mouse button) to see the paused game full size; let go to come back.
+Sections:
+  Resume       back to the fight
+  Save states  eight slots, each with a picture of its moment
+  Picture      window / borderless / exclusive full screen, window size, monitor, picture shape
+               (4:3, stretched, pixel-perfect, widescreen), health bars, enhanced or original graphics,
+               quality, screen filter (sharp / smooth / scanlines / CRT / CRT curved, with a preview
+               card), frame-rate counter, the menu's pictures
+  Sound        volume, mute, sound in the background, sound output (any of your PC's sound devices)
+  Controls     remap any button, stick dead zone, the save state buttons, restore defaults
+  System       unlock all characters, uncensored, free play, difficulty, damage, round timer, rounds,
+               the arcade's other settings and its operator menu; pause in the background (off by
+               default), menu style (two steps or quick), menu mouse
+  Online       experimental: two players over the internet or a home network, with rollback
+  Quit         back to the game, restart the game, or quit to the desktop
+Settings are saved in settings.ini, controller buttons in controls.ini, save states in the saves folder
+(all in the install folder).
 
-CONTROLLER (Xbox-style; the first controller is player 1, the second player 2)
+SAVE STATES
+-----------
+                  Controller                 Keyboard
+  Quick save      Back + RB                  F5
+  Quick load      Back + LB                  F8
+  Choose slot     Back + D-pad left / right  F6 / F7
+  Undo a load     Back + LT                  F4
+  Save states     Back + Y                   F1
+All of these can be changed in Controls (Show: Save states). Off in online play.
+
+CONTROLLER (Xbox names; other pads have their buttons in the same places. The first controller is
+player 1, the second player 2)
 ----------
   Move             D-pad or left stick
   Punch L / M / H  X / Y / RB
   Kick  L / M / H  A / B / RT
   Start            Start (Menu)
-  Insert coin      Back (View)
+  Insert coin      Back (View) or LB
   Menu             Back + Start together
 
 KEYBOARD
@@ -278,12 +298,18 @@ KEYBOARD
   Start           1                  2
   Insert coin     5                  6
 
-  Tab / Esc       menu (quit from its System page)
+  Tab / Esc       menu
   Alt+Enter, F11  window / full screen
   F9              high-resolution 3D on / off
   F2              arcade test button (operator menu)
+  F3              arcade service switch
 
-To play: insert a coin, then press Start. Free play (in the menu's Game page) makes Start alone enough.
+COSTUMES: on the character select screen, the button you pick a fighter with chooses the costume.
+Blair has four (light / medium punch or kick: white leotard / red mesh; heavy punch / kick: black /
+teal bodysuit), Joe's medium punch or kick gives his hidden human form, and Exodus has a colour on each
+button, six more if you hold Start while picking.
+
+To play: insert a coin, then press Start. Free play (System page) makes Start alone enough.
 
 To remove the game: Windows Settings > Apps > ReLayer (Fighting Layer PC port) > Uninstall.
 
@@ -291,6 +317,8 @@ Reporting a problem: please include fgtlayer.log from the install folder (the pr
 fgtlayer.old.log).
 
 The licenses of the tools Setup uses are in the "licenses" folder.
+The menu's fan art of Blair Dame (the fanart folder) is by evatge1984 (deviantart.com/evatge1984), who kindly
+offered it to ReLayer; it remains theirs and is not covered by ReLayer's MIT license.
 
 ReLayer is an unofficial fan project, not affiliated with or endorsed by Arika or Bandai Namco.
 Fighting Layer is a trademark of its owners.

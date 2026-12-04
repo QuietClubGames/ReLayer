@@ -271,11 +271,159 @@ static void add_batch(int start, int count, int type, int mode, D3D11_RECT sc) {
     batches[nbatches++] = (Batch){start, count, type, mode, sc};
 }
 
+/* Widescreen. A frame the game drew with the GTE's x squeezed (gte.c: it saw a wider view inside its 4:3 screen)
+ * is stretched back out by k = 4096 / wide_x into a wider target. The flat display drawn over the whole screen
+ * (health bars, timer, names, ROUND / K.O. lettering) would come out stretched too, so it is squeezed back to
+ * its own shape, into the middle 4:3 (Arcade position).
+ *
+ * Screen edges: the top and bottom strips reach the screen edges. The top's outer ends move out by the extra width
+ * and its health bars stretch to bridge the gap (`hud_off`: a fixed, continuous offset per x, so the bars stay on
+ * their frames and nothing opens by the timer); its letters keep their shape and move with their inner edge. The
+ * bottom strip (names, super meters, stock boxes) is made bigger as a whole, as much taller as it is wider, so it
+ * stays connected and keeps its shape. Anything big (ROUND 1, K.O.) or away from the strips stays in the middle 4:3. What covers most of the width
+ * (flashes, fades, letterbox bands) and everything drawn inside the 3D view is stretched with the scene. */
+#include "../core/gte_precise.h"
+int g_hd_wide_hud;               /* 0 = screen edges, 1 = arcade position (settings) */
+static float g_last_wide_k = 1;  /* the last frame drawn: 1, or how much wider than 4:3 it is */
+float hd_d3d_wide(void) { return g_last_wide_k; }
+
+/* Is this primitive part of the flat display? Its box in frame pixels if so. */
+static int hud_box(const HdFrame *f, const HdPrim *p, float box[4]) {
+    if (p->kind == HD_FILL || p->kind == HD_LINE || (p->flags & HD_GTE)) return 0;
+    if (p->clip_x1 > f->x || p->clip_y1 > f->y || p->clip_x2 + 1 < f->x + f->w || p->clip_y2 + 1 < f->y + f->h) return 0;
+    int nv = p->kind == HD_TRI ? 3 : 2;
+    float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+    for (int k = 0; k < nv; k++) {
+        x0 = fminf(x0, p->v[k].x); x1 = fmaxf(x1, p->v[k].x);
+        y0 = fminf(y0, p->v[k].y); y1 = fmaxf(y1, p->v[k].y);
+    }
+    if (x1 - x0 >= f->w * 0.75f) return 0;
+    box[0] = x0 - f->x; box[1] = y0 - f->y; box[2] = x1 - f->x; box[3] = y1 - f->y;
+    return 1;
+}
+
+/* For each primitive: 0 not flat display, 1 flat display in the middle 4:3, 2 part of a strip (Screen edges),
+ * 3 any other piece in a strip (a box, letter or icon: keeps its shape, moves with its edge nearest the middle). */
+enum { HUD_NONE, HUD_MIDDLE, HUD_STRIP, HUD_PIECE };
+static uint8_t *g_hud_kind;
+static int g_hud_cap;
+static void hud_kinds(const HdFrame *f) {
+    if (f->count > g_hud_cap) {
+        uint8_t *n = (uint8_t *)realloc(g_hud_kind, (size_t)f->count);
+        if (!n) { g_hud_cap = 0; return; }
+        g_hud_kind = n; g_hud_cap = f->count;
+    }
+    /* is the bottom bar up (its backing: a wide textured strip along the bottom)? Without it (the PERFECT and
+     * continue screens' bands) small lettering at the bottom is a caption, which stays in the middle 4:3 */
+    int bar = 0;
+    for (int i = 0; i < f->count && !bar; i++) {
+        float b[4];
+        const HdPrim *p = &f->prims[i];
+        bar = (p->flags & HD_TEX) && p->kind == HD_RECT && hud_box(f, p, b) && b[2] - b[0] >= 128 && b[1] >= f->h - 30 &&
+              b[3] - b[1] <= 24;
+    }
+    for (int i = 0; i < f->count; i++) {
+        float b[4];
+        int k = HUD_NONE;
+        if (hud_box(f, &f->prims[i], b)) {
+            k = HUD_MIDDLE;
+            int strip = b[3] - b[1] <= 24 && (b[3] <= 60 || b[1] >= f->h - 60);
+            /* top: only bars (thin) and the strip itself (wide) stretch, letters keep their shape; bottom: all of it
+             * is made bigger as one (build), so every piece follows the map */
+            if (!g_hd_wide_hud && strip && (b[3] <= 60 || bar))
+                k = b[1] >= f->h * 0.5f || b[3] - b[1] <= 8 || b[2] - b[0] >= 128 ? HUD_STRIP : HUD_PIECE;
+        }
+        g_hud_kind[i] = (uint8_t)k;
+    }
+}
+
+typedef struct {                 /* a strip's offset along x: knots (frame x, offset), straight lines between */
+    int n;
+    float x[4], off[4];
+} HudMap;
+
+/* Screen edges: the extra x for frame x (0..w) in a strip, as a fraction of the extra width at one side.
+ * Fighting Layer's strips (frame pixels, 512 wide). Top: the health bars 24-224 and 288-488 around the timer;
+ * outside the bars all the way, along them growing, between them none. Bottom: evenly from the middle, so with its
+ * height scaled the same (build) the strip is simply bigger. */
+static void hud_zone(const HdFrame *f, float y, HudMap *m) {
+    const float k = (float)f->w / 512.0f;
+    static const float top_x[4] = {24, 224, 288, 488}, top_o[4] = {-1, 0, 0, 1};
+    static const float bot_x[3] = {0, 256, 512}, bot_o[3] = {-1, 0, 1};
+    const int top = y < f->h * 0.5f;
+    m->n = top ? 4 : 3;
+    for (int i = 0; i < m->n; i++) {
+        m->x[i] = (top ? top_x[i] : bot_x[i]) * k;
+        m->off[i] = top ? top_o[i] : bot_o[i];
+    }
+}
+static float hud_off(const HudMap *m, float x) {
+    if (x <= m->x[0]) return m->off[0];
+    for (int i = 1; i < m->n; i++)
+        if (x < m->x[i]) return m->off[i - 1] + (m->off[i] - m->off[i - 1]) * (x - m->x[i - 1]) / (m->x[i] - m->x[i - 1]);
+    return m->off[m->n - 1];
+}
+
 static void build(const HdFrame *f) {
     nverts = nbatches = 0;
-    float s = (float)rt_scale;
+    const float s = (float)rt_scale, sxk = (float)rt_w / (float)f->w;   /* x: target pixels per VRAM pixel */
+    const int wide = f->wide_x != 4096;
+    const float q = (float)f->wide_x / 4096.0f, hcx = f->x + f->w * 0.5f, edge = f->w * 0.5f * (1 - q);
+    if (wide) hud_kinds(f);
     for (int i = 0; i < f->count; i++) {
         const HdPrim *p = &f->prims[i];
+        HdPrim bar;
+        if (p->kind == HD_RECT && (p->flags & HD_TEX)) {
+            /* The arcade's health bars sit unevenly in their frame: player 2's starts 7 pixels after the timer emblem
+             * where player 1's ends 4 before it, and at full health player 2's reaches the bracket at the screen edge
+             * where player 1's stops 14 short. Start player 2's bars (top strip, 8 high or less, from frame x 288)
+             * 3 pixels sooner, and spread player 1's (24-224) out to 10-224, so both look the same. */
+            float hb[4];
+            const float kx = (float)f->w / 512.0f;
+            if (hud_box(f, p, hb) && hb[3] <= 24 && hb[3] - hb[1] <= 8) {
+                if (fabsf(hb[0] - 288 * kx) < 0.5f * kx) {
+                    bar = *p;
+                    HdVtx *l = bar.v[0].x <= bar.v[1].x ? &bar.v[0] : &bar.v[1];
+                    l->x -= 3 * kx;
+                    p = &bar;
+                } else if (hb[0] >= 24 * kx - 0.5f && hb[2] <= 224 * kx + 0.5f && hb[2] - hb[0] >= kx) {
+                    bar = *p;
+                    for (int k = 0; k < 2; k++)
+                        bar.v[k].x = f->x + 224 * kx - (f->x + 224 * kx - bar.v[k].x) * (214.0f / 200.0f);
+                    p = &bar;
+                }
+            }
+        }
+        float xa = 1, xb = 0;                       /* x -> x * xa + xb (the flat display in widescreen) */
+        int hk = wide && i < g_hud_cap ? g_hud_kind[i] : HUD_NONE;
+        HdPrim zoomed;
+        if (wide && !g_hd_wide_hud) {   /* Screen edges: the bottom strip (and its lines) as much taller as it is wider */
+            int nv = p->kind == HD_TRI ? 3 : 2, bottom = 1, horiz_line = 0;
+            for (int k = 0; k < nv; k++) if (p->v[k].y - f->y < f->h - 60) bottom = 0;
+            if (p->kind == HD_LINE && !(p->flags & HD_GTE)) horiz_line = fabsf(p->v[1].y - p->v[0].y) < 1;
+            if (bottom && ((hk == HUD_STRIP || hk == HUD_PIECE) || horiz_line)) {
+                zoomed = *p;
+                const float base = (float)(f->y + f->h), zk = 4096.0f / (float)f->wide_x;
+                for (int k = 0; k < nv; k++) zoomed.v[k].y = base - (base - zoomed.v[k].y) * zk;
+                p = &zoomed;
+            }
+        }
+        HudMap zone = {0};
+        if (hk != HUD_NONE) { xa = q; xb = hcx * (1 - q); }
+        if (hk == HUD_STRIP || hk == HUD_PIECE) {
+            float y0 = p->v[0].y, y1 = p->v[0].y, x0 = p->v[0].x, x1 = p->v[0].x;
+            for (int k = 1; k < (p->kind == HD_TRI ? 3 : 2); k++) {
+                y0 = fminf(y0, p->v[k].y); y1 = fmaxf(y1, p->v[k].y);
+                x0 = fminf(x0, p->v[k].x); x1 = fmaxf(x1, p->v[k].x);
+            }
+            hud_zone(f, (y0 + y1) * 0.5f - f->y, &zone);
+            if (hk == HUD_PIECE) {                  /* held by its edge nearest the middle, so it stays by its neighbours */
+                /* bottom strip: by its centre (a name plate's box runs past its letters, over the frame's end cap) */
+                const float anchor = (y0 + y1) * 0.5f - f->y >= f->h * 0.5f ? (x0 + x1) * 0.5f : (x0 + x1) * 0.5f < hcx ? x1 : x0;
+                xb += edge * hud_off(&zone, anchor - f->x);
+                hk = HUD_MIDDLE;
+            }
+        }
         int textured = (p->flags & HD_TEX) != 0, semi = (p->flags & HD_SEMI) != 0;
         int type = !semi ? 0 : textured ? 2 : 1;
         D3D11_RECT sc;
@@ -283,8 +431,8 @@ static void build(const HdFrame *f) {
             sc.left = 0; sc.top = 0; sc.right = rt_w; sc.bottom = rt_h;
             type = 0;
         } else {
-            sc.left = (LONG)((p->clip_x1 - f->x) * s); sc.top = (LONG)((p->clip_y1 - f->y) * s);
-            sc.right = (LONG)((p->clip_x2 + 1 - f->x) * s); sc.bottom = (LONG)((p->clip_y2 + 1 - f->y) * s);
+            sc.left = (LONG)((p->clip_x1 - f->x) * sxk); sc.top = (LONG)((p->clip_y1 - f->y) * s);
+            sc.right = (LONG)((p->clip_x2 + 1 - f->x) * sxk); sc.bottom = (LONG)((p->clip_y2 + 1 - f->y) * s);
             if (sc.left < 0) sc.left = 0;
             if (sc.top < 0) sc.top = 0;
             if (sc.right > rt_w) sc.right = rt_w;
@@ -299,15 +447,37 @@ static void build(const HdFrame *f) {
                 const HdVtx *a = &p->v[k];
                 float w = g_hd_affine ? 1.0f : (a->w > 0 ? a->w : 1.0f);
                 /* flat-shaded polygons use the first vertex colour everywhere */
-                vtx(&g[k], p, a->x, a->y, w, a->u, a->v, (p->flags & HD_GOURAUD) ? a : &p->v[0], textured);
+                float x = a->x * xa + xb;
+                if (hk == HUD_STRIP) x += edge * hud_off(&zone, a->x - f->x);
+                vtx(&g[k], p, x, a->y, w, a->u, a->v, (p->flags & HD_GOURAUD) ? a : &p->v[0], textured);
             }
             break;
         }
         case HD_RECT:
         case HD_FILL: {
             const HdVtx *a = &p->v[0], *b = &p->v[1];
+            if (hk == HUD_STRIP) {                  /* cut where the offset bends, so the texture follows it */
+                float cut[6];
+                int nc = 0;
+                const float lo = fminf(a->x, b->x) - f->x, hi = fmaxf(a->x, b->x) - f->x;
+                cut[nc++] = lo;
+                for (int z = 0; z < zone.n; z++) if (zone.x[z] > lo && zone.x[z] < hi) cut[nc++] = zone.x[z];
+                cut[nc++] = hi;
+                for (int c = 0; c + 1 < nc; c++) {
+                    const float t0 = (cut[c] + f->x - a->x) / (b->x - a->x), t1 = (cut[c + 1] + f->x - a->x) / (b->x - a->x);
+                    const float sx0 = (cut[c] + f->x) * xa + xb + edge * hud_off(&zone, cut[c]);
+                    const float sx1 = (cut[c + 1] + f->x) * xa + xb + edge * hud_off(&zone, cut[c + 1]);
+                    const float u0 = a->u + (b->u - a->u) * t0, u1 = a->u + (b->u - a->u) * t1;
+                    GVtx *g = push_verts(6);
+                    float xs[6] = {sx0, sx1, sx0, sx1, sx1, sx0}, ys[6] = {a->y, a->y, b->y, a->y, b->y, b->y};
+                    float us[6] = {u0, u1, u0, u1, u1, u0}, vs[6] = {a->v, a->v, b->v, a->v, b->v, b->v};
+                    for (int k = 0; k < 6; k++) vtx(&g[k], p, xs[k], ys[k], 1, us[k], vs[k], a, textured);
+                }
+                break;
+            }
             GVtx *g = push_verts(6);
-            float xs[6] = {a->x, b->x, a->x, b->x, b->x, a->x}, ys[6] = {a->y, a->y, b->y, a->y, b->y, b->y};
+            float ax = a->x * xa + xb, bx = b->x * xa + xb;
+            float xs[6] = {ax, bx, ax, bx, bx, ax}, ys[6] = {a->y, a->y, b->y, a->y, b->y, b->y};
             float us[6] = {a->u, b->u, a->u, b->u, b->u, a->u}, vs[6] = {a->v, a->v, b->v, a->v, b->v, b->v};
             for (int k = 0; k < 6; k++) vtx(&g[k], p, xs[k], ys[k], 1, us[k], vs[k], a, p->kind == HD_RECT && textured);
             break;
@@ -353,7 +523,9 @@ static void set_pass(int pass, float rw, float rh, float ox, float oy) {
 ID3D11ShaderResourceView *hd_d3d_render(const HdFrame *f) {
     if (g_failed) return NULL;
     if (!hvs && !init()) { g_failed = 1; rt_log("hd: renderer unavailable, using the software picture"); return NULL; }
-    if (!f || f->count == 0 || !ensure_target(f->w, f->h)) return NULL;
+    const float k = f && f->wide_x != 4096 && f->wide_x > 0 ? 4096.0f / (float)f->wide_x : 1.0f;
+    if (!f || f->count == 0 || !ensure_target((int)(f->w * k + 0.5f), f->h)) return NULL;
+    g_last_wide_k = k;
     ID3D11DeviceContext *ctx = d3d_ctx();
     gpu_timer(1);
 

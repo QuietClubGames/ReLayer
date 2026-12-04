@@ -35,6 +35,18 @@ void ui_d3d_render(int w, int h);
 void ui_d3d_release(void);
 void d3d_request_backbuffer_save(const char *path) { g_save_backbuffer = path; }
 static int tex_w, tex_h, buf_w, buf_h;
+static ID3D11Texture2D *prev_tex;            /* the filter preview card's picture (uip_preview), its size in pixels */
+static ID3D11RenderTargetView *prev_rtv;
+static ID3D11ShaderResourceView *prev_srv;
+static int prev_w, prev_h;
+ID3D11ShaderResourceView *d3d_preview_srv(void) { return prev_srv; }
+void ui_d3d_preview_size(int *w, int *h);
+static void release_preview(void) {
+    if (prev_srv) ID3D11ShaderResourceView_Release(prev_srv);
+    if (prev_rtv) ID3D11RenderTargetView_Release(prev_rtv);
+    if (prev_tex) ID3D11Texture2D_Release(prev_tex);
+    prev_srv = NULL; prev_rtv = NULL; prev_tex = NULL; prev_w = prev_h = 0;
+}
 static int g_warp;             /* the software device: no high-resolution renderer (far too slow there) */
 static int g_need_resize;      /* entering or leaving exclusive full screen: the buffers must be resized before the next Present */
 static HWND wnd;
@@ -99,6 +111,7 @@ static void release_all(void) {
     samp_linear = NULL;
     hd_d3d_release();
     ui_d3d_release();
+    release_preview();
     if (blit_cb) { ID3D11Buffer_Release(blit_cb); blit_cb = NULL; }
     if (ps) ID3D11PixelShader_Release(ps);
     if (vs) ID3D11VertexShader_Release(vs);
@@ -407,9 +420,60 @@ static int follow_resize(void) {
 
 static void save_backbuffer(const char *path);
 
+/* One draw of the picture into a rectangle of the back buffer, with the final-picture shader's options. */
+static void blit(ID3D11ShaderResourceView *picture, int x, int y, int w, int h, float dim, float blur, float scan, int crt,
+                 float texel_x, float texel_y, int smooth) {
+    D3D11_MAPPED_SUBRESOURCE m;
+    if (blit_cb && SUCCEEDED(ID3D11DeviceContext_Map(ctx, (ID3D11Resource *)blit_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
+        float *f = (float *)m.pData;
+        f[0] = dim; f[1] = blur; f[2] = scan; f[3] = 240.0f;
+        f[4] = texel_x; f[5] = texel_y; f[6] = (float)crt; f[7] = 0;
+        ID3D11DeviceContext_Unmap(ctx, (ID3D11Resource *)blit_cb, 0);
+    }
+    D3D11_VIEWPORT vp = {(FLOAT)x, (FLOAT)y, (FLOAT)w, (FLOAT)h, 0, 1};
+    ID3D11DeviceContext_RSSetViewports(ctx, 1, &vp);
+    ID3D11DeviceContext_PSSetShaderResources(ctx, 0, 1, &picture);
+    ID3D11SamplerState *smps[2] = {smooth ? samp_linear : samp, samp_linear};
+    ID3D11DeviceContext_PSSetSamplers(ctx, 0, 2, smps);
+    ID3D11DeviceContext_PSSetConstantBuffers(ctx, 0, 1, &blit_cb);
+    ID3D11DeviceContext_Draw(ctx, 3, 0);
+}
+
+/* The filter preview card (menu, Picture > Screen filter): the paused game close up, through the screen filter
+ * as it is set, without the menu's darkening. Close up so the filter can be seen at the card's size: the card shows
+ * the middle of the picture at two screen pixels per arcade line (at 1080 lines; more on bigger screens), so
+ * scanlines, the CRT's beams and its stripes look as they do full screen. */
+static void draw_preview(ID3D11ShaderResourceView *picture, int smooth, int pw, int ph, float tx, float ty) {
+    int cw, ch;
+    ui_d3d_preview_size(&cw, &ch);
+    if (cw <= 8 || ch <= 8 || pw <= 0 || ph <= 0) return;
+    if (cw != prev_w || ch != prev_h || !prev_tex) {
+        release_preview();
+        D3D11_TEXTURE2D_DESC td;
+        memset(&td, 0, sizeof td);
+        td.Width = (UINT)cw; td.Height = (UINT)ch; td.MipLevels = 1; td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_B8G8R8A8_UNORM; td.SampleDesc.Count = 1; td.Usage = D3D11_USAGE_DEFAULT;
+        td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(ID3D11Device_CreateTexture2D(dev, &td, NULL, &prev_tex)) ||
+            FAILED(ID3D11Device_CreateRenderTargetView(dev, (ID3D11Resource *)prev_tex, NULL, &prev_rtv)) ||
+            FAILED(ID3D11Device_CreateShaderResourceView(dev, (ID3D11Resource *)prev_tex, NULL, &prev_srv))) { release_preview(); return; }
+        prev_w = cw; prev_h = ch;
+    }
+    const float scale = (float)buf_h / 1080.0f;
+    const int fh = (int)(2.0f * 240.0f * (scale > 1 ? scale : 1) + 0.5f), fw = (int)((float)fh * (float)pw / (float)ph + 0.5f);
+    const int fx = cw / 2 - fw / 2, fy = ch / 2 - (int)((float)fh * 0.56f);     /* (a little below the middle: the fighters) */
+    static const FLOAT black[4] = {0, 0, 0, 1};
+    ID3D11DeviceContext_OMSetRenderTargets(ctx, 1, &prev_rtv, NULL);
+    ID3D11DeviceContext_ClearRenderTargetView(ctx, prev_rtv, black);
+    blit(picture, fx, fy, fw, fh, 0, 0, g_blit_scan, g_blit_crt, tx, ty, smooth);
+    ID3D11DeviceContext_OMSetRenderTargets(ctx, 1, &rtv, NULL);
+}
+
+int g_wide_sides;    /* widescreen, 4:3 pictures: 0 = black sides, 1 = a dark blurred copy of the picture (settings) */
+
 /* Draw a picture into the 4:3 area of the window (black bars around it), the overlay UI on top, and
- * present with vsync. */
-int d3d_blit_and_present(ID3D11ShaderResourceView *picture, int linear) {
+ * present with vsync. Widescreen: a wide picture fills the 16:9 area, others go in its middle. */
+int d3d_blit_and_present(ID3D11ShaderResourceView *picture, int linear, int wide) {
     int px, py, pw, ph;
     if (!blit_cb) {
         D3D11_BUFFER_DESC bd;
@@ -418,37 +482,33 @@ int d3d_blit_and_present(ID3D11ShaderResourceView *picture, int linear) {
         bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
         ID3D11Device_CreateBuffer(dev, &bd, NULL, &blit_cb);
     }
+    D3D11_TEXTURE2D_DESC td = {0};
     {
         ID3D11Resource *res = NULL;
-        D3D11_TEXTURE2D_DESC td = {0};
         ID3D11ShaderResourceView_GetResource(picture, &res);
         if (res) { ID3D11Texture2D_GetDesc((ID3D11Texture2D *)res, &td); ID3D11Resource_Release(res); }
-        D3D11_MAPPED_SUBRESOURCE m;
-        if (blit_cb && SUCCEEDED(ID3D11DeviceContext_Map(ctx, (ID3D11Resource *)blit_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
-            float *f = (float *)m.pData;
-            f[0] = g_blit_dim; f[1] = g_blit_blur; f[2] = g_blit_scan; f[3] = 240.0f;
-            f[4] = td.Width ? 1.0f / (float)td.Width : 0; f[5] = td.Height ? 1.0f / (float)td.Height : 0;
-            f[6] = (float)g_blit_crt; f[7] = 0;
-            ID3D11DeviceContext_Unmap(ctx, (ID3D11Resource *)blit_cb, 0);
-        }
     }
-    picture_rect(buf_w, buf_h, &px, &py, &pw, &ph);
-    D3D11_VIEWPORT vp = {(FLOAT)px, (FLOAT)py, (FLOAT)pw, (FLOAT)ph, 0, 1};
+    const float tx = td.Width ? 1.0f / (float)td.Width : 0, ty = td.Height ? 1.0f / (float)td.Height : 0;
     static const FLOAT black[4] = {0, 0, 0, 1};
     ID3D11DeviceContext_OMSetRenderTargets(ctx, 1, &rtv, NULL);
     ID3D11DeviceContext_ClearRenderTargetView(ctx, rtv, black);
-    ID3D11DeviceContext_RSSetViewports(ctx, 1, &vp);
     ID3D11DeviceContext_RSSetState(ctx, NULL);
     ID3D11DeviceContext_OMSetBlendState(ctx, NULL, NULL, 0xFFFFFFFF);
     ID3D11DeviceContext_IASetPrimitiveTopology(ctx, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     ID3D11DeviceContext_IASetInputLayout(ctx, NULL);
     ID3D11DeviceContext_VSSetShader(ctx, vs, NULL, 0);
     ID3D11DeviceContext_PSSetShader(ctx, ps, NULL, 0);
-    ID3D11DeviceContext_PSSetShaderResources(ctx, 0, 1, &picture);
-    ID3D11SamplerState *smps[2] = {(linear || g_blit_smooth) ? samp_linear : samp, samp_linear};
-    ID3D11DeviceContext_PSSetSamplers(ctx, 0, 2, smps);
-    ID3D11DeviceContext_PSSetConstantBuffers(ctx, 0, 1, &blit_cb);
-    ID3D11DeviceContext_Draw(ctx, 3, 0);
+    if (wide && g_aspect_mode == 3) picture_rect(buf_w, buf_h, &px, &py, &pw, &ph);
+    else {
+        picture_rect_43(buf_w, buf_h, &px, &py, &pw, &ph);
+        if (g_aspect_mode == 3 && g_wide_sides) {      /* the sides: the picture across the 16:9 area, blurred and dark */
+            int ax, ay, aw, ah;
+            picture_rect(buf_w, buf_h, &ax, &ay, &aw, &ah);
+            blit(picture, ax, ay, aw, ah, g_blit_dim > 0.75f ? g_blit_dim : 0.75f, 1.0f, 0, 0, 7.0f / 512.0f, 7.0f / 240.0f, 1);
+        }
+    }
+    blit(picture, px, py, pw, ph, g_blit_dim, g_blit_blur, g_blit_scan, g_blit_crt, tx, ty, linear || g_blit_smooth);
+    draw_preview(picture, linear || g_blit_smooth, pw, ph, tx, ty);
     ID3D11ShaderResourceView *none = NULL;
     ID3D11DeviceContext_PSSetShaderResources(ctx, 0, 1, &none);
     ui_d3d_render(buf_w, buf_h);                    /* menu, toasts, frame-rate counter */
@@ -479,7 +539,7 @@ int d3d_present(const uint32_t *rgb, int w, int h) {
     if (FAILED(ID3D11DeviceContext_Map(ctx, (ID3D11Resource *)tex, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) return 0;
     for (int y = 0; y < h; y++) memcpy((uint8_t *)m.pData + (size_t)y * m.RowPitch, rgb + (size_t)y * w, (size_t)w * 4);
     ID3D11DeviceContext_Unmap(ctx, (ID3D11Resource *)tex, 0);
-    return d3d_blit_and_present(srv, 0);
+    return d3d_blit_and_present(srv, 0, gpu_hd_shown_wide_x() != 4096);   /* (a squeezed frame the renderer couldn't redraw) */
 }
 
 /* High-resolution path: redraw the recorded frame on the GPU, then present it. */
@@ -488,7 +548,8 @@ int d3d_present_hd(const HdFrame *f) {
     if (g_warp) return -1;
     ID3D11ShaderResourceView *pic = hd_d3d_render(f);
     if (!pic) return -1;           /* couldn't: caller uses the software picture */
-    return d3d_blit_and_present(pic, 1);
+    extern float hd_d3d_wide(void);
+    return d3d_blit_and_present(pic, 1, hd_d3d_wide() > 1.01f);
 }
 
 /* Save the back buffer (what is about to be shown) as a 24-bit BMP. */

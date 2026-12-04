@@ -13,6 +13,7 @@
 #include <ctype.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const struct { const char *name; int src; } k_names[] = {
@@ -46,6 +47,136 @@ void padmap_defaults(PadMap *m) {
     m->src[MAP_COIN][0] = SRC_BACK;
     m->src[MAP_COIN][1] = SRC_LB;
     m->stick_deadzone = 0.35f;
+    static const int keys[SS_COUNT] = {0x74, 0x77, 0x75, 0x76, 0x73, 0x70};   /* F5 F8 F6 F7 F4 F1 */
+    static const uint8_t btns[SS_COUNT] = {SRC_RB, SRC_LB, SRC_DLEFT, SRC_DRIGHT, SRC_LT, SRC_Y};
+    for (int i = 0; i < SS_COUNT; i++) { m->ss_key[i] = keys[i]; m->ss_hold[i] = SRC_BACK; m->ss_btn[i] = btns[i]; }
+}
+
+static const char *k_ss_names[SS_COUNT] = {"quick_save", "quick_load", "slot_prev", "slot_next", "undo_load", "saves_page"};
+
+/* Keyboard keys by name (Windows virtual-key codes): the ones a save state key can be. */
+static const struct { const char *name; int vk; } k_keys[] = {
+    {"F1", 0x70}, {"F2", 0x71}, {"F3", 0x72}, {"F4", 0x73}, {"F5", 0x74}, {"F6", 0x75}, {"F7", 0x76}, {"F8", 0x77},
+    {"F9", 0x78}, {"F10", 0x79}, {"F11", 0x7A}, {"F12", 0x7B}, {"Insert", 0x2D}, {"Delete", 0x2E}, {"Home", 0x24},
+    {"End", 0x23}, {"PageUp", 0x21}, {"PageDown", 0x22}, {"Pause", 0x13}, {"ScrollLock", 0x91},
+    {"Num0", 0x60}, {"Num1", 0x61}, {"Num2", 0x62}, {"Num3", 0x63}, {"Num4", 0x64}, {"Num5", 0x65}, {"Num6", 0x66},
+    {"Num7", 0x67}, {"Num8", 0x68}, {"Num9", 0x69}, {"Num*", 0x6A}, {"Num+", 0x6B}, {"Num-", 0x6D}, {"Num/", 0x6F},
+};
+
+const char *padmap_key_name(int vk) {
+    static char b[2][8];
+    static int k;
+    if (vk <= 0) return "";
+    for (unsigned i = 0; i < sizeof k_keys / sizeof k_keys[0]; i++) if (k_keys[i].vk == vk) return k_keys[i].name;
+    k ^= 1;
+    if ((vk >= '0' && vk <= '9') || (vk >= 'A' && vk <= 'Z')) snprintf(b[k], sizeof b[k], "%c", vk);
+    else snprintf(b[k], sizeof b[k], "#%d", vk);
+    return b[k];
+}
+
+static int key_from_name(const char *s) {
+    for (unsigned i = 0; i < sizeof k_keys / sizeof k_keys[0]; i++) {
+        const char *a = k_keys[i].name, *b = s;
+        while (*a && *b && tolower((unsigned char)*a) == tolower((unsigned char)*b)) { a++; b++; }
+        if (!*a && !*b) return k_keys[i].vk;
+    }
+    if (!strcmp(s, "none")) return 0;
+    if (s[0] && !s[1] && isalnum((unsigned char)s[0])) return toupper((unsigned char)s[0]);
+    if (s[0] == '#') return atoi(s + 1);
+    return -1;
+}
+
+/* the friendly name of a button in a sentence ("Back + RB") */
+static const char *friendly(int src) {
+    static const char *n[SRC_COUNT] = {
+        [SRC_DUP] = "D-pad up", [SRC_DDOWN] = "D-pad down", [SRC_DLEFT] = "D-pad left", [SRC_DRIGHT] = "D-pad right",
+        [SRC_START] = "Start", [SRC_BACK] = "Back", [SRC_LS] = "Left stick click", [SRC_RS] = "Right stick click",
+        [SRC_LB] = "LB", [SRC_RB] = "RB", [SRC_A] = "A", [SRC_B] = "B", [SRC_X] = "X", [SRC_Y] = "Y",
+        [SRC_LT] = "LT", [SRC_RT] = "RT",
+    };
+    return src > 0 && src < SRC_COUNT && n[src] ? n[src] : "";
+}
+
+const char *padmap_ss_text(const PadMap *m, int ss, int pad) {
+    static char b[8][40];   /* (the menu asks for all six at once) */
+    static int k;
+    k = (k + 1) & 7;
+    b[k][0] = 0;
+    if (ss < 0 || ss >= SS_COUNT) return b[k];
+    if (!pad) snprintf(b[k], sizeof b[k], "%s", padmap_key_name(m->ss_key[ss]));
+    else if (m->ss_btn[ss] && m->ss_hold[ss]) snprintf(b[k], sizeof b[k], "%s + %s", friendly(m->ss_hold[ss]), friendly(m->ss_btn[ss]));
+    else if (m->ss_btn[ss]) snprintf(b[k], sizeof b[k], "%s", friendly(m->ss_btn[ss]));
+    return b[k];
+}
+
+int padmap_ss_hold(const PadMap *m) {
+    for (int i = 0; i < SS_COUNT; i++) if (m->ss_btn[i] && m->ss_hold[i]) return m->ss_hold[i];
+    return SRC_BACK;
+}
+
+void padmap_set_ss_hold(PadMap *m, int src) {
+    if (src <= 0 || src >= SRC_COUNT) return;
+    for (int i = 0; i < SS_COUNT; i++)
+        if (m->ss_btn[i] && m->ss_hold[i]) {
+            if (m->ss_btn[i] == src) m->ss_btn[i] = m->ss_hold[i];   /* (swap rather than lose the button) */
+            m->ss_hold[i] = (uint8_t)src;
+        }
+}
+
+static int game_uses(const PadMap *m, int src) {
+    if (src >= SRC_DUP && src <= SRC_DRIGHT) return 1;              /* the joystick */
+    for (int t = 0; t < MAP_COUNT; t++) if (m->src[t][0] == src || m->src[t][1] == src) return 1;
+    return 0;
+}
+
+int padmap_set_ss_pad(PadMap *m, int ss, int hold, int btn) {
+    if (ss < 0 || ss >= SS_COUNT || btn <= 0 || btn >= SRC_COUNT || hold < 0 || hold >= SRC_COUNT || hold == btn) return 0;
+    for (int i = 0; i < SS_COUNT; i++)                  /* another save state button on the same buttons loses them */
+        if (i != ss && m->ss_btn[i] == btn && m->ss_hold[i] == hold) m->ss_hold[i] = m->ss_btn[i] = SRC_NONE;
+    m->ss_hold[ss] = (uint8_t)hold;
+    m->ss_btn[ss] = (uint8_t)btn;
+    int warn = 0;
+    if (!hold && game_uses(m, btn)) warn |= 1;
+    if (hold && hold != SRC_BACK && hold != SRC_START && game_uses(m, hold)) warn |= 2;
+    return warn;
+}
+
+void padmap_set_ss_key(PadMap *m, int ss, int vk) {
+    if (ss < 0 || ss >= SS_COUNT) return;
+    for (int i = 0; i < SS_COUNT; i++) if (i != ss && m->ss_key[i] == vk) m->ss_key[i] = 0;   /* it moves here */
+    m->ss_key[ss] = vk;
+}
+
+/* While a hold button is down the game doesn't see it, nor the buttons that go with it, nor Start / Back (the menu
+ * is Back + Start); when it's let go with nothing pressed alongside, the game gets a short press of it (Back alone
+ * still puts a coin in, Start alone still starts). A button that is a save state button on its own is only that. */
+uint32_t padmap_ss_filter(const PadMap *m, int pl, uint32_t held) {
+    static uint32_t prev[2], down[2], used[2], pulse_bits[2];
+    static int pulse[2];
+    pl &= 1;
+    const uint32_t newly = held & ~prev[pl];
+    prev[pl] = held;
+    uint32_t mask = 0;
+    for (int s = 1; s < SRC_COUNT; s++) {
+        const uint32_t h = 1u << s;
+        uint32_t chord = 0;
+        for (int i = 0; i < SS_COUNT; i++) if (m->ss_btn[i] && m->ss_hold[i] == s) chord |= 1u << m->ss_btn[i];
+        if (!chord) continue;
+        chord |= ((1u << SRC_START) | (1u << SRC_BACK)) & ~h;
+        if (held & h) {
+            if (!(down[pl] & h)) { down[pl] |= h; used[pl] &= ~h; }
+            if (newly & chord) used[pl] |= h;
+            mask |= chord | h;
+        } else if (down[pl] & h) {
+            down[pl] &= ~h;
+            if (!(used[pl] & h)) { pulse_bits[pl] |= h; pulse[pl] = 3; }   /* a few frames: the game counts the press */
+        }
+    }
+    for (int i = 0; i < SS_COUNT; i++) if (m->ss_btn[i] && !m->ss_hold[i]) mask |= 1u << m->ss_btn[i];
+    held &= ~mask;
+    if (pulse[pl] > 0) { pulse[pl]--; held |= pulse_bits[pl]; }
+    else pulse_bits[pl] = 0;
+    return held;
 }
 
 int padmap_source_from_name(const char *name) {
@@ -90,6 +221,22 @@ int padmap_load(PadMap *m, const char *path) {
             if (sscanf(val, "%f", &dz) == 1 && dz > 0 && dz < 1) m->stick_deadzone = dz;
             continue;
         }
+        int ss = -1, is_key = 0;
+        for (int k = 0; k < SS_COUNT; k++) {
+            size_t n = strlen(k_ss_names[k]);
+            if (!strncmp(key, k_ss_names[k], n) && (!strcmp(key + n, "_key") || !strcmp(key + n, "_pad"))) { ss = k; is_key = key[n + 1] == 'k'; }
+        }
+        if (ss >= 0) {
+            if (is_key) { int vk = key_from_name(val); if (vk >= 0) m->ss_key[ss] = vk; continue; }
+            int t2[2], nt = 0, ok = 1;
+            for (char *tok = strtok(val, " \t,+"); tok && ok; tok = strtok(NULL, " \t,+")) {
+                int sv = padmap_source_from_name(tok);
+                if (sv < 0 || nt == 2) ok = 0; else t2[nt++] = sv;
+            }
+            if (ok && nt == 1) { m->ss_hold[ss] = SRC_NONE; m->ss_btn[ss] = (uint8_t)t2[0]; }
+            if (ok && nt == 2 && t2[0] != t2[1]) { m->ss_hold[ss] = (uint8_t)t2[0]; m->ss_btn[ss] = (uint8_t)t2[1]; }
+            continue;
+        }
         int t = -1;
         for (int k = 0; k < MAP_COUNT; k++) if (!strcmp(key, k_targets[k])) t = k;
         if (t < 0) { fprintf(stderr, "%s:%d: unknown input '%s'\n", path, lineno, key); continue; }
@@ -113,14 +260,18 @@ static int src_held(int src, const PadRaw *p) {
 }
 
 uint16_t padmap_player_bits(const PadMap *m, const PadRaw *p, int *coin) {
+    return padmap_bits_from(m, p, padmap_held_sources(p), coin);
+}
+
+uint16_t padmap_bits_from(const PadMap *m, const PadRaw *p, uint32_t held, int *coin) {
     uint16_t bits = 0;
     if (coin) *coin = 0;
     if (!p->connected) return 0;
     /* digital pad */
-    if (p->buttons & 0x0001) bits |= 0x20;
-    if (p->buttons & 0x0002) bits |= 0x10;
-    if (p->buttons & 0x0004) bits |= 0x08;
-    if (p->buttons & 0x0008) bits |= 0x04;
+    if (held & (1u << SRC_DUP)) bits |= 0x20;
+    if (held & (1u << SRC_DDOWN)) bits |= 0x10;
+    if (held & (1u << SRC_DLEFT)) bits |= 0x08;
+    if (held & (1u << SRC_DRIGHT)) bits |= 0x04;
     /* left stick: 8 sectors of 45 degrees, so diagonals are as easy as straight directions */
     float x = p->lx / 32767.0f, y = p->ly / 32767.0f;
     if (sqrtf(x * x + y * y) > m->stick_deadzone) {
@@ -131,8 +282,8 @@ uint16_t padmap_player_bits(const PadMap *m, const PadRaw *p, int *coin) {
         bits |= dir[sector];
     }
     for (int t = 0; t < MAP_COUNT; t++) {
-        int held = src_held(m->src[t][0], p) || src_held(m->src[t][1], p);
-        if (!held) continue;
+        int on = (m->src[t][0] && (held >> m->src[t][0] & 1)) || (m->src[t][1] && (held >> m->src[t][1] & 1));
+        if (!on) continue;
         if (t == MAP_COIN) { if (coin) *coin = 1; }
         else bits |= k_cab[t];
     }
@@ -173,6 +324,14 @@ int padmap_save(const PadMap *m, const char *path) {
         fprintf(f, "\n");
     }
     fprintf(f, "\nstick_deadzone = %.2f\n", m->stick_deadzone);
+    fprintf(f, "\n# Save states: a key (F1-F12, letters, numbers, Num0-Num9...), and a controller button on its own or\n"
+               "# held with another (\"back rb\" = hold Back, press RB). \"none\" for neither.\n");
+    for (int i = 0; i < SS_COUNT; i++) {
+        fprintf(f, "%s_key = %s\n", k_ss_names[i], m->ss_key[i] ? padmap_key_name(m->ss_key[i]) : "none");
+        if (!m->ss_btn[i]) fprintf(f, "%s_pad = none\n", k_ss_names[i]);
+        else if (m->ss_hold[i]) fprintf(f, "%s_pad = %s %s\n", k_ss_names[i], padmap_source_name(m->ss_hold[i]), padmap_source_name(m->ss_btn[i]));
+        else fprintf(f, "%s_pad = %s\n", k_ss_names[i], padmap_source_name(m->ss_btn[i]));
+    }
     fclose(f);
     return 1;
 }

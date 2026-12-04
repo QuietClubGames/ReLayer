@@ -11,7 +11,12 @@
 #include "../core/hw.h"
 #include "d3d11_present.h"
 #include "game.h"
+#include "netplay.h"
+#include "savestates.h"
+#include "audio.h"
+#include <time.h>
 #include <windows.h>
+#include <shellapi.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -29,27 +34,39 @@ static int g_capture = -1;
 static float g_capture_t;
 
 /* ---------------------------------------------------------------- settings */
-static int g_applied_display = -1, g_applied_size = -1, g_applied_monitor = -1, g_applied_quality = -1;
+static int g_applied_display = -1, g_applied_size = -1, g_applied_monitor = -1, g_applied_quality = -1, g_applied_wide = -1;
+extern int32_t g_gte_wide_want;   /* gte.c: how much 3D scenes are squeezed (3072 = 16:9, 4096 = off) */
+extern int g_hd_wide_hud, g_wide_sides;
 
 static void apply(int save) {
+    g_aspect_mode = g_settings.aspect;
+    int wide_window = g_settings.aspect == ASPECT_WIDE;
     if (g_settings.display_mode != g_applied_display || g_settings.window_size != g_applied_size ||
-        g_settings.monitor != g_applied_monitor) {
+        g_settings.monitor != g_applied_monitor || wide_window != g_applied_wide) {
+        g_applied_wide = wide_window;
         video_apply_display(g_settings.display_mode, g_settings.window_size, g_settings.monitor);
         g_applied_display = g_settings.display_mode;
         g_applied_size = g_settings.window_size;
         g_applied_monitor = g_settings.monitor;
     }
     if (g_settings.quality != g_applied_quality) { g_hd_scale_cap = 8; g_applied_quality = g_settings.quality; }
-    g_aspect_mode = g_settings.aspect;
-    g_unlock_all = g_settings.unlock_all;
-    g_uncensored = g_settings.uncensored;
+    if (!netplay_active())          /* online, the host's choice (netplay.c), so both games run the same */
+        g_gte_wide_want = g_settings.aspect == ASPECT_WIDE && g_settings.enhanced ? 3072 : 4096;
+    else if (g_gte_wide_want != 4096) g_aspect_mode = ASPECT_WIDE;   /* online, the host chose widescreen */
+    g_hd_wide_hud = g_settings.wide_hud;
+    g_wide_sides = g_settings.wide_sides;
+    if (!netplay_active()) {        /* online, these are the host's for the whole session */
+        g_unlock_all = g_settings.unlock_all;
+        g_uncensored = g_settings.uncensored;
+    }
     g_hd_enabled = g_settings.enhanced;
     g_hd_scale_override = settings_quality_scale(g_settings.quality);
     g_hd_affine = !g_settings.perspective;
     g_blit_smooth = g_settings.filter == 1;
     g_blit_scan = g_settings.filter == 2 ? 1.0f : 0.0f;
     g_blit_crt = g_settings.filter == 3 ? 1 : g_settings.filter == 4 ? 2 : 0;
-    g_volume = g_settings.mute ? 0 : g_settings.volume;
+    g_volume = g_settings.mute ? 0 : g_settings.volume;     /* (menu_host_frame: quiet behind other windows) */
+    audio_set_device(g_settings.audio_device);              /* (does nothing unless it changed) */
     if (save) settings_save(&g_settings, "settings.ini");
     /* the log notes every change of the picture settings, so a report of a display problem shows what was set */
     static int logged[6] = {-1, -1, -1, -1, -1, -1};
@@ -77,22 +94,95 @@ static void host_reset_bindings(void) {
 static int host_get_deadzone(void) { return (int)lroundf(pad_map()->stick_deadzone * 100); }
 static void host_set_deadzone(int p) { pad_map()->stick_deadzone = (float)p / 100.0f; pad_save_map(); }
 static void host_operator_menu(void) { ui_key(UI_CLOSE, UI_DEV_KEYBOARD); g_test_pulse = 8; }
-static void host_restart(void) {
+/* Start the program again: the same command line with the online-play options taken out and `netplay_args`
+ * (plain ASCII, "" = ordinary play) put in. */
+static void append_arg(wchar_t *cmd, size_t cap, const wchar_t *a) {
+    size_t n = wcslen(cmd);
+    if (n && n + 1 < cap) cmd[n++] = L' ';
+    if (n + 1 < cap) cmd[n++] = L'"';
+    for (const wchar_t *p = a;; p++) {           /* quoting as CommandLineToArgvW reads it back */
+        size_t slashes = 0;
+        while (*p == L'\\') { p++; slashes++; }
+        size_t k = !*p ? slashes * 2 : *p == L'"' ? slashes * 2 + 1 : slashes;
+        while (k-- && n + 1 < cap) cmd[n++] = L'\\';
+        if (!*p) break;
+        if (n + 1 < cap) cmd[n++] = *p;
+    }
+    if (n + 1 < cap) cmd[n++] = L'"';
+    cmd[n] = 0;
+}
+void menu_host_relaunch(const char *netplay_args) {
     settings_save(&g_settings, "settings.ini");
-    char exe[MAX_PATH];
-    GetModuleFileNameA(NULL, exe, sizeof exe);
-    STARTUPINFOA si = {sizeof si};
+    static wchar_t cmd[8192];
+    cmd[0] = 0;
+    int argc = 0;
+    wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    for (int i = 0; argv && i < argc; i++) {
+        if (i > 0 && (!wcscmp(argv[i], L"--netplay-host") || !wcscmp(argv[i], L"--netplay-join") ||
+                      !wcscmp(argv[i], L"--netplay-delay"))) { i++; continue; }
+        append_arg(cmd, sizeof cmd / sizeof cmd[0], argv[i]);
+    }
+    if (argv) LocalFree(argv);
+    if (netplay_args && *netplay_args) {
+        size_t k = wcslen(cmd);
+        cmd[k++] = L' ';
+        for (const char *c = netplay_args; *c && k + 1 < sizeof cmd / sizeof cmd[0]; c++) cmd[k++] = (wchar_t)(unsigned char)*c;
+        cmd[k] = 0;
+    }
+    wchar_t exe[MAX_PATH];
+    GetModuleFileNameW(NULL, exe, MAX_PATH);
+    STARTUPINFOW si = {sizeof si};
     PROCESS_INFORMATION pi;
-    char *cmd = GetCommandLineA();
-    rt_log("restarting");
+    rt_log("restarting%s%s", netplay_args && *netplay_args ? " with " : "", netplay_args ? netplay_args : "");
     eeprom_flush();
     rt_log_close();                 /* so the new copy can keep this run's log as fgtlayer.old.log */
-    if (CreateProcessA(exe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+    if (CreateProcessW(exe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
         CloseHandle(pi.hProcess);
         CloseHandle(pi.hThread);
         exit(0);
     }
     ui_toast("Couldn't restart");
+}
+/* A restart is always for ordinary play: the options that started (or tried to start) an online game are left
+ * out, or a restart after a cancelled or failed one would wait for the other player again. */
+static void host_restart(void) { menu_host_relaunch(""); }
+
+/* ---------------------------------------------------------------- online play */
+static int host_online_active(void) { return netplay_active(); }
+static const char *host_online_status(void) { return netplay_status(); }
+static int host_online_ping(void) { return netplay_ping(); }
+static const char *host_local_address(void) {
+    static char s[96];
+    snprintf(s, sizeof s, "%s    port %d", netplay_local_address(), g_settings.online_port);
+    return s;
+}
+static void host_online_host(void) {
+    char a[96];
+    snprintf(a, sizeof a, "--netplay-host %d --netplay-delay %d", g_settings.online_port, g_settings.online_delay);
+    menu_host_relaunch(a);
+}
+static void host_online_join(void) {
+    char a[160];
+    if (strchr(g_settings.online_address, ':')) snprintf(a, sizeof a, "--netplay-join %s", g_settings.online_address);
+    else snprintf(a, sizeof a, "--netplay-join %s:%d", g_settings.online_address, g_settings.online_port);
+    menu_host_relaunch(a);
+}
+static void host_online_leave(void) { menu_host_relaunch(""); }
+
+/* Ctrl+V while typing an address */
+static void paste_text(void) {
+    if (!OpenClipboard(NULL)) return;
+    HANDLE h = GetClipboardData(CF_TEXT);
+    const char *t = h ? (const char *)GlobalLock(h) : NULL;
+    if (t) {
+        for (int k = 0; *t && k < 80; t++, k++) {
+            char c = *t;
+            if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == ':' || c == '-') ui_text_input(c);
+            else if (c >= 'A' && c <= 'Z') ui_text_input(c + 32);
+        }
+        GlobalUnlock(h);
+    }
+    CloseClipboard();
 }
 static void host_quit(void) { exit(0); }
 static int host_monitor_count(void) { return video_monitor_count(); }
@@ -100,10 +190,94 @@ static const char *host_monitor_name(int i) { return video_monitor_name(i); }
 static int host_gpu_count(void) { return d3d_gpu_count(); }
 static const char *host_gpu_name(int i) { return d3d_gpu_name(i); }
 
+/* ---------------------------------------------------------------- save states */
+/* the slots' pictures go to the menu (thumbnail cells 0-7) when they change */
+static uint32_t g_pic_version[SAVE_SLOTS];
+static void slot_pictures(void) {
+    for (int i = 0; i < SAVE_SLOTS; i++) {
+        const SaveSlotInfo *si = savestates_slot(i);
+        if (si->version == g_pic_version[i]) continue;
+        g_pic_version[i] = si->version;
+        uip_thumb_set(i, si->pic, si->pic_w, si->pic_h, si->pic_shape_x1000);
+    }
+}
+static int host_slots_allowed(void) { return !netplay_active(); }
+static int host_slot_state(int n) {
+    const SaveSlotInfo *si = savestates_slot(n - 1);
+    return !si || !si->exists ? 0 : si->usable ? 1 : 2;
+}
+static const char *host_slot_when(int n) {
+    static char b[SAVE_SLOTS][48];
+    const SaveSlotInfo *si = savestates_slot(n - 1);
+    if (!si || !si->exists) return "";
+    char *o = b[n - 1];
+    time_t t = (time_t)si->time;
+    struct tm lt;
+    o[0] = 0;
+    if (localtime_s(&lt, &t) == 0) {
+        SYSTEMTIME st;
+        memset(&st, 0, sizeof st);
+        st.wYear = (WORD)(lt.tm_year + 1900); st.wMonth = (WORD)(lt.tm_mon + 1); st.wDay = (WORD)lt.tm_mday;
+        st.wHour = (WORD)lt.tm_hour; st.wMinute = (WORD)lt.tm_min;
+        char d[32] = "", tm[16] = "";
+        GetDateFormatA(LOCALE_USER_DEFAULT, DATE_SHORTDATE, &st, NULL, d, sizeof d);
+        GetTimeFormatA(LOCALE_USER_DEFAULT, TIME_NOSECONDS, &st, NULL, tm, sizeof tm);
+        snprintf(o, 48, "%s  %s", d, tm);
+    }
+    return o;
+}
+static int host_slot_selected(void) { return g_settings.save_slot >= 1 && g_settings.save_slot <= SAVE_SLOTS ? g_settings.save_slot : 1; }
+static void host_slot_select(int n) { if (n >= 1 && n <= SAVE_SLOTS && n != g_settings.save_slot) { g_settings.save_slot = n; apply(1); } }
+static void host_slot_save(int n) {
+    if (netplay_active()) { ui_toast("Save states are off in online play"); return; }
+    savestates_save(n - 1);
+}
+static void host_slot_load(int n) {
+    if (netplay_active()) { ui_toast("Save states are off in online play"); return; }
+    int st = host_slot_state(n);
+    if (st != 1) {
+        char b[64];
+        snprintf(b, sizeof b, st == 0 ? "Slot %d is empty" : "Slot %d is from another version of ReLayer", n);
+        ui_toast(b);
+        return;
+    }
+    savestates_load(n - 1);
+}
+static void host_slot_delete(int n) {
+    savestates_delete(n - 1);
+    char b[48];
+    snprintf(b, sizeof b, "Slot %d deleted", n);
+    ui_toast(b);
+}
+static const char *host_ss_text(int ss, int pad) { return padmap_ss_text(pad_map(), ss, pad); }
+static int host_ss_hold(void) { return padmap_ss_hold(pad_map()); }
+static void host_set_ss_hold(int src) { padmap_set_ss_hold(pad_map(), src); pad_save_map(); }
+
+/* the slot's notice: its picture and a line */
+static void popup(int n, const char *line) {
+    char title[32];
+    snprintf(title, sizeof title, "Slot %d", n);
+    ui_slot_popup(n - 1, title, line);
+}
+static void slots_step(int dir) {
+    int n = host_slot_selected() + dir;
+    if (n < 1) n = SAVE_SLOTS;
+    if (n > SAVE_SLOTS) n = 1;
+    g_settings.save_slot = n;
+    apply(1);
+    int st = host_slot_state(n);
+    popup(n, st == 1 ? host_slot_when(n) : st == 0 ? "Empty" : "Another version");
+}
+
 static const UiHost k_host = {
     host_settings_changed, host_controller_name, host_binding_name, host_start_capture, host_capturing,
     host_reset_bindings, host_get_deadzone, host_set_deadzone, host_operator_menu, host_restart, host_quit,
     host_monitor_count, host_monitor_name, host_gpu_count, host_gpu_name,
+    host_online_active, host_online_status, host_local_address, host_online_host, host_online_join, host_online_leave,
+    host_online_ping,
+    host_slots_allowed, host_slot_state, host_slot_when, host_slot_selected, host_slot_select, host_slot_save,
+    host_slot_load, host_slot_delete, host_ss_text, host_ss_hold, host_set_ss_hold,
+    audio_device_count, audio_device_name,
 };
 
 void menu_host_init(void) {
@@ -127,6 +301,25 @@ static void menu_toggle(int dev) {
         return;
     }
     ui_menu_toggle(dev);
+}
+
+/* A save state button (pad.h SS_*), from the keyboard or a controller. */
+static void ss_do(int ss, int dev) {
+    switch (ss) {
+    case SS_SAVE: host_slot_save(host_slot_selected()); break;
+    case SS_LOAD: host_slot_load(host_slot_selected()); break;
+    case SS_PREV: slots_step(-1); break;
+    case SS_NEXT: slots_step(1); break;
+    case SS_UNDO:
+        if (netplay_active()) ui_toast("Save states are off in online play");
+        else if (!savestates_can_undo()) ui_toast("No load to undo");
+        else savestates_undo();
+        break;
+    case SS_PAGE:
+        if (!ui_menu_visible() || !ui_menu_wants_pause()) { ui_menu_set_page(UI_PAGE_SAVES); menu_toggle(dev); }
+        else ui_key(UI_CLOSE, dev);
+        break;
+    }
 }
 
 /* Alt+Enter / F11: window <-> the full-screen mode last used (borderless unless exclusive was chosen) */
@@ -174,12 +367,44 @@ static void keyboard(void) {
             ui_toast(g_settings.enhanced ? "Enhanced graphics" : "Original arcade graphics");
             continue;
         }
+        /* the save state keys (Controls > Save states; F5 quick save, F8 load, F6 / F7 the slot, F4 undo, F1 the
+         * SAVES page by default). In the menu only the SAVES page key works (it closes the menu again). */
+        if (g_capture < 0 && !ui_text_editing()) {
+            int ss = -1;
+            for (int i = 0; i < SS_COUNT; i++) if (pad_map()->ss_key[i] == vk) ss = i;
+            if (ss == SS_PAGE || (ss >= 0 && !ui_menu_visible())) { ss_do(ss, UI_DEV_KEYBOARD); continue; }
+        }
+        if (g_capture >= UI_BIND_SS) {                /* a save state button's box: Esc cancels, another key becomes its key */
+            if (vk == VK_ESCAPE) { g_capture = -1; continue; }
+            int menu_key = vk == VK_RETURN || vk == VK_SPACE || vk == VK_TAB || vk == VK_BACK || vk == VK_UP ||
+                           vk == VK_DOWN || vk == VK_LEFT || vk == VK_RIGHT || vk == VK_F9 || vk == VK_F11 || vk == VK_F2;
+            if (menu_key) { ui_toast("That key is kept for the menu and the game"); continue; }
+            padmap_set_ss_key(pad_map(), g_capture - UI_BIND_SS, vk);
+            pad_save_map();
+            g_capture = -1;
+            continue;
+        }
         if (g_capture >= 0) {                         /* remapping: Esc cancels, other keys are ignored */
             if (vk == VK_ESCAPE) { g_capture = -1; ui_toast("Remapping cancelled"); }
             continue;
         }
         if (!ui_menu_visible() || !ui_menu_wants_pause()) {
             if (vk == VK_ESCAPE || vk == VK_TAB) menu_toggle(UI_DEV_KEYBOARD);
+            continue;
+        }
+        if (ui_text_editing()) {                      /* typing an address (Online page) */
+            int ctrl = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0;
+            if (vk == VK_RETURN) ui_text_input(13);
+            else if (vk == VK_ESCAPE) ui_text_input(27);
+            else if (vk == VK_BACK) ui_text_input(8);
+            else if (ctrl && vk == 'V') paste_text();
+            else if (ctrl) {}
+            else if (vk >= '0' && vk <= '9' && !shift) ui_text_input(vk);
+            else if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) ui_text_input('0' + (vk - VK_NUMPAD0));
+            else if (vk >= 'A' && vk <= 'Z') ui_text_input(vk + 32);
+            else if (vk == VK_OEM_PERIOD || vk == VK_DECIMAL) ui_text_input('.');
+            else if (vk == VK_OEM_MINUS || vk == VK_SUBTRACT) ui_text_input('-');
+            else if (vk == VK_OEM_1 && shift) ui_text_input(':');
             continue;
         }
         switch (vk) {
@@ -192,6 +417,8 @@ static void keyboard(void) {
         case VK_TAB: ui_key(UI_CLOSE, UI_DEV_KEYBOARD); break;
         case 'Q': case VK_PRIOR: ui_key(UI_PREV_TAB, UI_DEV_KEYBOARD); break;
         case 'E': case VK_NEXT: ui_key(UI_NEXT_TAB, UI_DEV_KEYBOARD); break;
+        case VK_F5: ui_key(UI_X, UI_DEV_KEYBOARD); break;          /* the SAVES page: save here */
+        case VK_DELETE: ui_key(UI_Y, UI_DEV_KEYBOARD); break;      /* the SAVES page: delete */
         }
     }
 }
@@ -211,6 +438,36 @@ static void controller(float dt) {
             ui_toast(b);
             g_prev_connected[i] = c;
         }
+    }
+
+    /* remapping a save state button: a button on its own (pressed and let go), or held while another is pressed */
+    if (g_capture >= UI_BIND_SS) {
+        static int first = -1;
+        g_capture_t += dt;
+        int hold = -1, btn = -1;
+        if (first < 0) {
+            if (pressed) { first = 0; while (!(pressed & (1u << first))) first++; g_capture_t = 0; }
+            else if (g_capture_t > 8.0f) g_capture = -1;
+        } else if (pressed & ~(1u << first)) {
+            uint32_t p = pressed & ~(1u << first);
+            int s2 = 0;
+            while (!(p & (1u << s2))) s2++;
+            hold = first; btn = s2;
+        } else if (!(held & (1u << first))) {
+            hold = SRC_NONE; btn = first;
+        }
+        if (btn > 0) {
+            int warn = padmap_set_ss_pad(pad_map(), g_capture - UI_BIND_SS, hold, btn);
+            pad_save_map();
+            char b[128];
+            if (warn & 1) { snprintf(b, sizeof b, "%s is also a game button: the game won't see it now", padmap_display_name(btn)); ui_toast(b); }
+            if (warn & 2) { snprintf(b, sizeof b, "The game gets %s only when it's let go now", padmap_display_name(hold)); ui_toast(b); }
+            g_capture = -1;
+            g_combo_latched = 1;
+        }
+        if (g_capture < 0) first = -1;
+        g_prev_held = held;
+        return;
     }
 
     /* remapping: the next newly pressed button (not the one that started it) */
@@ -237,6 +494,33 @@ static void controller(float dt) {
         return;
     }
 
+    /* The save state buttons (Controls > Save states; Back + RB quick save, LB load, D-pad left / right the slot, LT
+     * undo, Y the SAVES page by default). The game doesn't see them (pad_map.c padmap_ss_filter). A held-button
+     * pair comes first: a button on its own doesn't also fire when it's pressed as the second of a pair. */
+    if (!ui_menu_visible() && !g_combo_latched) {
+        int page = 0;
+        uint32_t paired = 0;
+        for (int i = 0; i < SS_COUNT; i++) {
+            int h = m->ss_hold[i], b = m->ss_btn[i];
+            if (b && h && (held & (1u << h)) && (pressed & (1u << b))) {
+                paired |= 1u << b;
+                if (i == SS_PAGE) page = 1; else ss_do(i, UI_DEV_PAD);
+            }
+        }
+        for (int i = 0; i < SS_COUNT; i++) {
+            int h = m->ss_hold[i], b = m->ss_btn[i];
+            if (b && !h && (pressed & (1u << b)) && !(paired & (1u << b))) {
+                if (i == SS_PAGE) page = 1; else ss_do(i, UI_DEV_PAD);
+            }
+        }
+        if (page) {
+            ss_do(SS_PAGE, UI_DEV_PAD);
+            g_combo_latched = 1;
+            g_prev_held = held;             /* (the press that opened it isn't also a press in the menu) */
+            return;
+        }
+    }
+
     /* coin + start together opens or closes the menu */
     if ((held & coin_bit) && (held & start_bit) && (pressed & (coin_bit | start_bit)) && !g_combo_latched) {
         menu_toggle(UI_DEV_PAD);
@@ -249,6 +533,8 @@ static void controller(float dt) {
         if (pressed & (1u << SRC_B)) ui_key(UI_BACK, UI_DEV_PAD);
         if (pressed & (1u << SRC_LB)) ui_key(UI_PREV_TAB, UI_DEV_PAD);
         if (pressed & (1u << SRC_RB)) ui_key(UI_NEXT_TAB, UI_DEV_PAD);
+        if (pressed & (1u << SRC_X)) ui_key(UI_X, UI_DEV_PAD);
+        if (pressed & (1u << SRC_Y)) ui_key(UI_Y, UI_DEV_PAD);
         if ((pressed & start_bit) && !(held & coin_bit)) ui_key(UI_CLOSE, UI_DEV_PAD);
         /* directions from the D-pad or the stick, with key repeat */
         int dir = pad_stick_dir();
@@ -273,9 +559,25 @@ static void controller(float dt) {
 }
 
 void menu_host_frame(float dt) {
+    slot_pictures();
     auto_quality();
     keyboard();
     controller(dt);
+    {   /* the mouse over the open menu (Menu mouse; video_win32.c queues it with the keys) */
+        int ev;
+        float x, y;
+        while (video_pop_mouse(&ev, &x, &y)) ui_mouse(ev, x, y);
+    }
+    {   /* Peek: held, not pressed (Y on any controller, P, or the middle mouse button with Menu mouse on) */
+        const int focused = video_focused();
+        const int held = (pad_held_all() & (1u << SRC_Y)) ||
+                         (focused && (GetAsyncKeyState('P') & 0x8000)) ||
+                         (focused && ui_menu_mouse_on() && (GetAsyncKeyState(VK_MBUTTON) & 0x8000));
+        ui_menu_peek(held ? 1 : 0);
+    }
+    video_pointer_refresh();
+    /* Sound in the background off: quiet while another window is in front */
+    g_volume = g_settings.mute || (!g_settings.bg_sound && !video_focused()) ? 0 : g_settings.volume;
     ui_update(dt);
     float b = ui_backdrop();
     g_blit_dim = b;

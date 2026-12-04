@@ -4,6 +4,7 @@
  */
 #include "recomp.h"
 #include "log.h"
+#include "gamestate.h"   /* last: what follows is part of the saved game machine */
 
 typedef struct { int16_t x, y, z; } V3;
 
@@ -119,13 +120,64 @@ static uint32_t gte_divide(uint32_t h, uint32_t sz3) {
  * into its drawing packets, so the GPU recorder can look it up. */
 #include "gte_precise.h"
 #include <math.h>
+#include <stdlib.h>
+#include <string.h>
 #include "hw.h"
 #define PRECISE_BUCKETS 16384    /* 4 entries each: 64K vertices, far more than a frame projects */
 #define PRECISE_WAYS 4
 #define PRECISE_AGE 2           /* a lookup may use a vertex projected up to this many frames earlier */
 typedef struct { uint32_t key, frame, amb_frame; float x, y, z; } Precise;
+GAMESTATE_END        /* a cache for the high-resolution picture, not part of the game */
 static Precise g_precise[PRECISE_BUCKETS][PRECISE_WAYS];
 static uint32_t g_bucket_evicted[PRECISE_BUCKETS];   /* frame a still-usable entry was pushed out */
+
+/* Online play puts the machine back to an earlier frame and plays the frames since again (a rollback). The
+ * cache is not part of the machine's state (saving 1.5 MB more each frame would cost time), so while the
+ * journal is on every change to it is written down first, and a rollback undoes the changes made since the
+ * state it goes back to was saved. Then both players' copies hold the same cache at every frame, and draw
+ * the same high-resolution picture. Without it, the projections of the frames played on a wrong guess were
+ * still there when those frames were played again, and the clash made some vertices fall back to whole
+ * pixels (hit sparks a little different on the two screens). */
+typedef struct { uint32_t where; Precise old; } Undo;   /* where: bucket << 3 | way, way 7 = eviction mark */
+#define UNDO_N (1u << 20)
+static Undo *g_undo;
+static uint64_t g_undo_head;                         /* changes written down so far */
+static int g_journal;
+
+void gte_precise_journal(int on) {
+    if (on && !g_undo) g_undo = (Undo *)malloc(sizeof(Undo) * UNDO_N);
+    g_journal = on && g_undo;
+}
+uint64_t gte_precise_mark(void) { return g_undo_head; }
+void gte_precise_reset(void) {      /* a save state was loaded: what was projected before means nothing now */
+    memset(g_precise, 0, sizeof g_precise);
+    memset(g_bucket_evicted, 0, sizeof g_bucket_evicted);
+    g_undo_head = 0;
+}
+void gte_precise_rewind(uint64_t mark) {
+    if (!g_journal) return;
+    if (mark > g_undo_head || g_undo_head - mark > UNDO_N) {
+        /* too far back to undo (more changes than the journal holds): start the cache afresh */
+        memset(g_precise, 0, sizeof g_precise);
+        memset(g_bucket_evicted, 0, sizeof g_bucket_evicted);
+        g_undo_head = mark;
+        return;
+    }
+    while (g_undo_head > mark) {
+        const Undo *u = &g_undo[--g_undo_head & (UNDO_N - 1)];
+        uint32_t bi = u->where >> 3, w = u->where & 7;
+        if (w == 7) g_bucket_evicted[bi] = u->old.frame;
+        else g_precise[bi][w] = u->old;
+    }
+}
+static inline void note(uint32_t bi, uint32_t w) {
+    if (!g_journal) return;
+    Undo *u = &g_undo[g_undo_head++ & (UNDO_N - 1)];
+    u->where = bi << 3 | w;
+    if (w == 7) u->old.frame = g_bucket_evicted[bi];
+    else u->old = g_precise[bi][w];
+}
+GAMESTATE_BEGIN
 
 /* Two different vertices often round to the same pixel (a fighter's hand in front of a background corner).
  * Their depths differ, and handing one's depth to the other's polygon bends its texture: the flickering
@@ -149,8 +201,11 @@ static void precise_store(uint32_t key, float x, float y, float z) {
     for (int w = 0; w < PRECISE_WAYS; w++)
         if (bk[w].frame && bk[w].key == key && now - bk[w].frame <= PRECISE_AGE) { e = &bk[w]; break; }
     if (e) {
-        if (precise_differs(e, x, y, z)) e->amb_frame = now;
-        if (e->frame == now) return;            /* same vertex projected again (shared corners) */
+        int amb = precise_differs(e, x, y, z);
+        if (e->frame == now && !amb) return;    /* same vertex projected again (shared corners) */
+        note(bi, (uint32_t)(e - bk));
+        if (amb) e->amb_frame = now;
+        if (e->frame == now) return;
     } else {
         /* a free or expired way, else the oldest (and remember that something usable was lost) */
         int best = 0;
@@ -158,9 +213,11 @@ static void precise_store(uint32_t key, float x, float y, float z) {
             if (!bk[w].frame || now - bk[w].frame > PRECISE_AGE) { best = w; goto take; }
             if (bk[w].frame < bk[best].frame) best = w;
         }
+        note(bi, 7);
         g_bucket_evicted[bi] = now;
     take:
         e = &bk[best];
+        note(bi, (uint32_t)best);
         e->key = key;
         e->amb_frame = 0;
     }
@@ -184,6 +241,34 @@ int gte_precise_lookup(uint32_t key, float *x, float *y, float *z) {
 
 int g_gte_nclip_invert;                 /* see NCLIP */
 
+/* Widescreen: while a 3D scene is on, the projection's x is squeezed by g_gte_wide_x (4.12 fixed point, 4096 = as
+ * the arcade), so the game sees a wider view inside its 4:3 screen and draws what is in it; the high-resolution
+ * renderer stretches the picture back out (gpu_hd_d3d11.c). A frame counts as a 3D scene when the one before
+ * projected many points (fights, the round intros, the continue screen; the title, select and versus screens
+ * project none). Both are part of the saved machine, so save states and the two players online agree. */
+int32_t g_gte_wide_x = 4096;
+static uint32_t g_gte_projected;
+GAMESTATE_END
+int32_t g_gte_wide_want = 4096;           /* the setting (host side): 4096 = off, else the squeeze */
+/* FGT_GTE_WIDE=<4.12 squeeze> (tests): as if the setting were on, also headless */
+void gte_wide_env(void) {
+    static int32_t forced = -1;
+    if (forced < 0) forced = getenv("FGT_GTE_WIDE") ? atoi(getenv("FGT_GTE_WIDE")) : 0;
+    if (forced > 0) g_gte_wide_want = forced;
+}
+GAMESTATE_BEGIN
+
+void gte_vblank(void) {
+    gte_wide_env();
+    g_gte_wide_x = g_gte_projected >= GTE_WIDE_MIN_POINTS ? g_gte_wide_want : 4096;
+    {   /* FGT_GTE_COUNTS: the count every second (study) */
+        static int on = -1;
+        if (on < 0) on = getenv("FGT_GTE_COUNTS") != NULL;
+        if (on && g_frame % 60 == 0) rt_log("gte: %u points projected", g_gte_projected);
+    }
+    g_gte_projected = 0;
+}
+
 /* ------------------------------------------------------------------ operations */
 static void rtp(int v, int sf, int lm, int last) {
     int64_t x = VX[v], y = VY[v], z = VZ[v];
@@ -204,8 +289,9 @@ static void rtp(int v, int sf, int lm, int last) {
         IR3 = MAC3 < lo ? lo : MAC3 > 0x7FFF ? 0x7FFF : MAC3;
     }
     push_sz(m3 >> 12);
+    g_gte_projected++;
     uint32_t div = gte_divide(H, SZ[3]);
-    int64_t sx = mac0_chk((int64_t)div * IR1 + OFX);
+    int64_t sx = mac0_chk((((int64_t)div * IR1 * g_gte_wide_x) >> 12) + OFX);
     int64_t sy = mac0_chk((int64_t)div * IR2 + OFY);
     push_sxy(sx >> 16, sy >> 16);
     if (sx >> 16 == SX[2] && sy >> 16 == SY[2] && SZ[3])          /* not clamped */

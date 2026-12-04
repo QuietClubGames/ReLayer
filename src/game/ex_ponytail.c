@@ -18,6 +18,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include "gamestate.h"   /* last: what follows is part of the saved game machine */
 
 #define FIXED 24
 #define MOVING 18

@@ -23,6 +23,7 @@ enum {
     HD_RAW = 2,      /* texture not modulated by vertex colour */
     HD_SEMI = 4,     /* semi-transparent */
     HD_GOURAUD = 8,
+    HD_GTE = 16,     /* some corner came from the GTE (3D, not the 2D display) */
 };
 
 typedef struct {
@@ -47,6 +48,7 @@ typedef struct {
     int count;
     const HdPrim *prims;
     int ngen;                              /* VRAM snapshots in vram[] (1 unless textures changed mid-frame) */
+    int32_t wide_x;                        /* the GTE's widescreen squeeze while it was drawn (4096 = none) */
     const uint16_t *vram[HD_MAX_GEN];      /* VRAM (1024x1024) for primitives of each generation; the last one
                                               is VRAM as it was when this frame went on screen */
 } HdFrame;
@@ -59,3 +61,5 @@ void hd_set_display(int x, int y, int w, int h);
 
 /* the recorded frame for the buffer on screen right now, or NULL if it can't be redrawn exactly */
 const HdFrame *gpu_hd_frame(void);
+/* the widescreen squeeze the buffer on screen was drawn with (4096 = none), also when it can't be redrawn */
+int32_t gpu_hd_shown_wide_x(void);

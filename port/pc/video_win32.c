@@ -10,6 +10,7 @@
 #include <math.h>
 #include "../core/log.h"
 #include "watchdog.h"
+#include "../ui/ui.h"
 
 static HWND g_wnd;
 static int g_closing;
@@ -67,11 +68,12 @@ void video_apply_display(int mode, int window_size, int monitor) {
     if (g_mode == 2 && mode != 2) d3d_set_exclusive(0, NULL);
     if (mode == 0) {
         int w = k_sizes[window_size][0], h = k_sizes[window_size][1];
+        if (g_aspect_mode == 3) w = (h * 16 / 9 + 1) & ~1;     /* widescreen: 16:9 at the same height */
         int aw = mi.rcWork.right - mi.rcWork.left, ah = mi.rcWork.bottom - mi.rcWork.top;
         RECT r = {0, 0, w, h};
         AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
         int ww = r.right - r.left, wh = r.bottom - r.top;
-        if (ww > aw || wh > ah) {               /* too big for this monitor: shrink, keeping 4:3 */
+        if (ww > aw || wh > ah) {               /* too big for this monitor: shrink, keeping the shape */
             float k = fminf((float)aw / (float)ww, (float)ah / (float)wh);
             ww = (int)((float)ww * k); wh = (int)((float)wh * k);
         }
@@ -118,6 +120,40 @@ int video_pop_key(void) {
     return vk;
 }
 
+int video_focused(void) { return g_wnd && GetForegroundWindow() == g_wnd; }
+
+/* The mouse over the pause menu (Menu mouse): events in the menu's coordinates (ui.h: 1080 units tall), handed
+ * over with the keys once a frame. */
+typedef struct { int ev; float x, y; } MouseEv;
+static MouseEv g_mouseq[32];
+static int g_mouseq_n;
+static void push_mouse(int ev, LPARAM l) {
+    if (!ui_menu_mouse_on() || g_mouseq_n >= 32) return;       /* only while the menu is open and Menu mouse is on */
+    RECT cr;
+    GetClientRect(g_wnd, &cr);
+    if (cr.bottom <= 0) return;
+    const float k = 1080.0f / (float)cr.bottom;
+    MouseEv e = {ev, (float)(short)LOWORD(l) * k, (float)(short)HIWORD(l) * k};
+    g_mouseq[g_mouseq_n++] = e;
+}
+int video_pop_mouse(int *ev, float *x, float *y) {
+    if (!g_mouseq_n) return 0;
+    *ev = g_mouseq[0].ev; *x = g_mouseq[0].x; *y = g_mouseq[0].y;
+    memmove(g_mouseq, g_mouseq + 1, sizeof(MouseEv) * (size_t)(--g_mouseq_n));
+    return 1;
+}
+/* The pointer: shown over the open menu when Menu mouse is on (until the controller is used), hidden in full
+ * screen otherwise. Asked again when that changes, so it doesn't wait for the mouse to move. */
+void video_pointer_refresh(void) {
+    static int last = -1;
+    const int want = ui_menu_pointer_shown() ? 1 : 0;
+    if (want == last || !g_wnd) return;
+    last = want;
+    POINT pt;
+    GetCursorPos(&pt);
+    if (WindowFromPoint(pt) == g_wnd) SetCursorPos(pt.x, pt.y);     /* (makes Windows send WM_SETCURSOR now) */
+}
+
 static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_CLOSE: g_closing = 1; return 0;
@@ -136,8 +172,23 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_SYSCHAR:
         if (w == VK_RETURN) return 0;                        /* no "ding" for Alt+Enter */
         break;
+    case WM_MOUSEMOVE: push_mouse(UI_MOUSE_MOVE, l); break;
+    case WM_LBUTTONDOWN: push_mouse(UI_MOUSE_LEFT, l); break;
+    case WM_RBUTTONDOWN: push_mouse(UI_MOUSE_RIGHT, l); break;
+    case WM_MOUSEWHEEL: {
+        static int acc;
+        POINT pt = {(short)LOWORD(l), (short)HIWORD(l)};
+        ScreenToClient(h, &pt);
+        acc += GET_WHEEL_DELTA_WPARAM(w);
+        for (; acc >= 120; acc -= 120) push_mouse(UI_MOUSE_WHEEL_UP, MAKELPARAM(pt.x, pt.y));
+        for (; acc <= -120; acc += 120) push_mouse(UI_MOUSE_WHEEL_DOWN, MAKELPARAM(pt.x, pt.y));
+        return 0;
+    }
     case WM_SETCURSOR:
-        if (g_fullscreen && LOWORD(l) == HTCLIENT) { SetCursor(NULL); return TRUE; }   /* hide the mouse */
+        if (LOWORD(l) == HTCLIENT) {
+            if (ui_menu_pointer_shown()) { SetCursor(LoadCursor(NULL, IDC_ARROW)); return TRUE; }   /* Menu mouse */
+            if (g_fullscreen || ui_menu_mouse_on()) { SetCursor(NULL); return TRUE; }           /* hide the mouse */
+        }
         break;
     }
     return DefWindowProcA(h, m, w, l);
@@ -170,6 +221,14 @@ int video_init(const char *title, int w, int h) {
     g_use_d3d = getenv("FGT_FORCE_GDI") ? 0 : d3d_init(g_wnd, g_hz, g_gpu_choice);
     rt_log("video: display %d Hz, drawing with %s", g_hz, g_use_d3d ? "Direct3D 11" : "GDI");
     return 1;
+}
+
+/* Handle the window's messages without drawing (waiting for the other player online). 0: it was closed. */
+int video_pump(void) {
+    MSG msg;
+    watchdog_beat();
+    while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageA(&msg); }
+    return !g_closing;
 }
 
 int video_present(const uint32_t *rgb, int w, int h, const HdFrame *hd) {
@@ -215,7 +274,8 @@ int video_present(const uint32_t *rgb, int w, int h, const HdFrame *hd) {
     RECT cr;
     GetClientRect(g_wnd, &cr);
     int px, py, pw, ph;
-    picture_rect(cr.right, cr.bottom, &px, &py, &pw, &ph);
+    if (gpu_hd_shown_wide_x() != 4096) picture_rect(cr.right, cr.bottom, &px, &py, &pw, &ph);   /* a squeezed (wide) frame */
+    else picture_rect_43(cr.right, cr.bottom, &px, &py, &pw, &ph);
     HDC dc = GetDC(g_wnd);
     if (px > 0) { PatBlt(dc, 0, 0, px, cr.bottom, BLACKNESS); PatBlt(dc, px + pw, 0, cr.right - px - pw, cr.bottom, BLACKNESS); }
     if (py > 0) { PatBlt(dc, 0, 0, cr.right, py, BLACKNESS); PatBlt(dc, 0, py + ph, cr.right, cr.bottom - py - ph, BLACKNESS); }

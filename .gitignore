@@ -25,6 +25,8 @@ missing_entries.txt
 screenshots/
 *.wav
 settings.ini
+saves/
+# (save states hold the game's memory: never commit)
 
 # Setup package (tools/install/make_package.py)
 dist/

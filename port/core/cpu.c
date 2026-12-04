@@ -4,6 +4,7 @@
 #include "bios.h"
 #include "hw.h"
 #include <stdlib.h>
+#include "gamestate.h"   /* last: what follows is part of the saved game machine */
 
 CPUState cpu;
 static uint32_t g_cop0[32];

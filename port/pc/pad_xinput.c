@@ -127,11 +127,18 @@ static void log_slot(int i) {
 /* The first connected controller is player 1 and the second is player 2, whatever XInput slots they use
  * (a virtual pad from Steam Input or similar can sit in slot 0). */
 void pad_apply(S12Inputs *in) {
+    static uint64_t done_frame = ~0ull;      /* the save state filter steps once a frame (pad_apply runs twice) */
+    static uint32_t filtered[2];
+    int step = done_frame != g_frame;
+    done_frame = g_frame;
     int player = 0;
     for (int i = 0; i < 4 && player < 2; i++) {
         if (!g_slot[i].connected) continue;
         int coin = 0;
-        in->player[player] |= padmap_player_bits(&g_map, &g_slot[i], &coin);
+        /* the save state buttons (and their hold button while it's down) are kept from the game */
+        if (step) filtered[player] = padmap_ss_filter(&g_map, player, padmap_held_sources(&g_slot[i]));
+        uint32_t held = filtered[player];
+        in->player[player] |= padmap_bits_from(&g_map, &g_slot[i], held, &coin);
         if (coin) in->coin[player] = 1;
         player++;
     }

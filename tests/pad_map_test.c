@@ -67,6 +67,38 @@ int main(void) {
     remove("pad_map_test.ini");
     CHECK(padmap_load(&c, "does_not_exist.ini") == 0, "missing file reported");
 
+    /* save state buttons: Back held hides Back and its partners (RB, LB, D-pad left/right, LT, Y) and Start from
+     * the game; Back pressed and let go on its own still reaches the game (a coin) for a few frames */
+    PadMap s;
+    padmap_defaults(&s);
+    const uint32_t BACK = 1u << SRC_BACK, RB = 1u << SRC_RB, A = 1u << SRC_A, DL = 1u << SRC_DLEFT, ST = 1u << SRC_START;
+    CHECK(padmap_ss_filter(&s, 0, RB) == RB, "RB alone is a game button: gets through");
+    CHECK(padmap_ss_filter(&s, 0, 0) == 0, "nothing");
+    CHECK(padmap_ss_filter(&s, 0, BACK) == 0, "Back held: hidden");
+    CHECK(padmap_ss_filter(&s, 0, BACK | RB | A) == A, "Back + RB: only A gets through");
+    CHECK(padmap_ss_filter(&s, 0, BACK | A) == A, "still held");
+    CHECK(padmap_ss_filter(&s, 0, 0) == 0, "Back let go after a pair: no coin");
+    CHECK(padmap_ss_filter(&s, 0, BACK | ST) == 0, "Back + Start: both hidden");
+    CHECK(padmap_ss_filter(&s, 0, DL) == DL, "D-pad left on its own reaches the game");
+    CHECK(padmap_ss_filter(&s, 0, BACK) == 0, "Back held again");
+    int pulses = 0;
+    for (int i = 0; i < 6; i++) pulses += (padmap_ss_filter(&s, 0, 0) & BACK) != 0;
+    CHECK(pulses == 3, "Back let go on its own: 3 frames of Back for the game (got %d)", pulses);
+    CHECK(padmap_ss_filter(&s, 1, 0) == 0, "player 2 untouched by player 1");
+
+    /* save state buttons survive a save and load of the file */
+    padmap_set_ss_key(&s, SS_UNDO, 0x41);          /* the A key */
+    padmap_set_ss_pad(&s, SS_SAVE, SRC_BACK, SRC_X);
+    padmap_set_ss_hold(&s, SRC_LS);
+    CHECK(padmap_save(&s, "pad_map_test2.ini") == 1, "saves");
+    PadMap t;
+    padmap_defaults(&t);
+    CHECK(padmap_load(&t, "pad_map_test2.ini") == 1, "loads back");
+    remove("pad_map_test2.ini");
+    CHECK(t.ss_key[SS_UNDO] == 0x41 && t.ss_btn[SS_SAVE] == SRC_X && t.ss_hold[SS_SAVE] == SRC_LS &&
+          t.ss_hold[SS_LOAD] == SRC_LS && t.ss_btn[SS_LOAD] == SRC_LB, "save state buttons round trip");
+    CHECK(padmap_ss_hold(&t) == SRC_LS, "hold button round trip");
+
     if (fails) { printf("%d check(s) failed\n", fails); return 1; }
     printf("all controller mapping checks passed\n");
     return 0;

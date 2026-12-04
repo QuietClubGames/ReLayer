@@ -21,9 +21,17 @@ enum {
 /* Cabinet inputs that can be mapped (per player). */
 enum { MAP_B1, MAP_B2, MAP_B3, MAP_B4, MAP_B5, MAP_B6, MAP_START, MAP_COIN, MAP_COUNT };
 
+/* Save state buttons (Controls > Save states): each a keyboard key, and a controller button on its own or with a
+ * button held (the hold button: Back by default). Defaults: F5 / Back+RB quick save, F8 / Back+LB quick load,
+ * F6 F7 / Back+D-pad left right the slot, F4 / Back+LT undo a load, F1 / Back+Y the SAVES page. */
+enum { SS_SAVE, SS_LOAD, SS_PREV, SS_NEXT, SS_UNDO, SS_PAGE, SS_COUNT };
+
 typedef struct {
     uint8_t src[MAP_COUNT][2];    /* up to two physical inputs per cabinet input */
     float stick_deadzone;         /* 0..1 of full deflection */
+    int ss_key[SS_COUNT];         /* Windows virtual-key code, 0 = none */
+    uint8_t ss_hold[SS_COUNT];    /* SRC_*: held with ss_btn; SRC_NONE = ss_btn on its own */
+    uint8_t ss_btn[SS_COUNT];     /* SRC_*, SRC_NONE = no controller button */
 } PadMap;
 
 /* ---- pure mapping logic (pad_map.c), testable without hardware ---- */
@@ -34,8 +42,22 @@ const char *padmap_source_name(int src);
 /* Cabinet player bits (S12Inputs layout) for one pad; *coin set if the coin input is held. */
 uint16_t    padmap_player_bits(const PadMap *m, const PadRaw *p, int *coin);
 
+/* The same, from a set of held sources (bit = SRC_*) instead of the pad's own buttons (the stick still counts). */
+uint16_t    padmap_bits_from(const PadMap *m, const PadRaw *p, uint32_t held, int *coin);
+
 const char *padmap_display_name(int src);
 uint32_t    padmap_held_sources(const PadRaw *p);
+
+/* Save state buttons. padmap_ss_filter: what the game sees of one pad (`pl` 0/1) once a hold button and the buttons
+ * that go with it are taken out; the hold button pressed and let go on its own comes back as a short press. */
+uint32_t    padmap_ss_filter(const PadMap *m, int pl, uint32_t held);
+const char *padmap_key_name(int vk);                      /* "F5", "Z"... ("" for none) */
+const char *padmap_ss_text(const PadMap *m, int ss, int pad);   /* "F5", "Back + RB" ("" for none) */
+int         padmap_ss_hold(const PadMap *m);              /* the hold button the pairs use (SRC_BACK by default) */
+void        padmap_set_ss_hold(PadMap *m, int src);
+/* returns a warning: 1 = the button is also a game button (the game won't see it), 2 = the hold button is one */
+int         padmap_set_ss_pad(PadMap *m, int ss, int hold, int btn);
+void        padmap_set_ss_key(PadMap *m, int ss, int vk);
 int         padmap_save(const PadMap *m, const char *path);
 
 /* ---- platform part (pad_xinput.c; most controllers through SDL, pad_sdl.c) ---- */

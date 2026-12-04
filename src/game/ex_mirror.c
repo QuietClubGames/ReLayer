@@ -21,6 +21,7 @@
 #include "log.h"
 #include <stdlib.h>
 #include <string.h>
+#include "gamestate.h"   /* last: what follows is part of the saved game machine */
 
 void f_80216FF0_orig(void);
 void f_802069CC_orig(void);
@@ -35,7 +36,8 @@ extern int g_gte_nclip_invert;
  * The Fighting Layer character's move code animates its own meshes by rewriting fixed records (Kato's
  * overlay, 0x800A66xx-0x800A6Axx, writes into the head and a few other parts), which pulls an EX2 model out of
  * shape, so the parts are put back before each draw. */
-typedef struct { uint32_t lo, hi, head_lo, head_hi; uint8_t *head; } Model;
+#define HEAD_MAX (96 * 1024)    /* a converted model file is ~66 KB; the copy is part of it */
+typedef struct { uint32_t lo, hi, head_lo, head_hi; int has_head; uint8_t head[HEAD_MAX]; } Model;   /* (in the machine's state: no pointers) */
 static Model g_models[4];
 static int g_nmodels;
 
@@ -55,10 +57,10 @@ void ex_mirror_register(uint32_t dest, uint32_t size) {
     uint32_t n = MEM_R32(dest);                        /* N entries: E0..E(N-3) parts, then the skin */
     m->head_lo = dest + 4u * MEM_R32(dest);            /* E0 */
     m->head_hi = dest + 4u * MEM_R32(dest + 4u * (n - 2));   /* end of the last part */
-    free(m->head);
-    m->head = malloc(m->head_hi - m->head_lo);
-    if (m->head)
+    m->has_head = m->head_hi > m->head_lo && m->head_hi - m->head_lo <= HEAD_MAX;
+    if (m->has_head)
         for (uint32_t a = m->head_lo; a < m->head_hi; a++) m->head[a - m->head_lo] = MEM_R8(a);
+    else rt_log("ex mirror: model at %08X: parts of %u bytes, too big to keep a copy", dest, m->head_hi - m->head_lo);
     /* a fresh load: the data is unmirrored again */
     for (int i = 0; i < 2; i++)
         if (g_state[i].model == dest) { g_state[i].model = 0; g_state[i].player = 0; }
@@ -76,9 +78,8 @@ void ex_mirror_forget(uint32_t dest, uint32_t size) {
         ex_ponytail_forget(m->lo);
         for (int j = 0; j < 2; j++)
             if (g_state[j].model == m->lo) { g_state[j].model = 0; g_state[j].player = 0; }
-        free(m->head);
         *m = g_models[--g_nmodels];
-        g_models[g_nmodels].head = NULL;
+        g_models[g_nmodels].has_head = 0;
         i--;
     }
 }
@@ -264,7 +265,7 @@ void f_802069CC(void) {
         inv = mirrored_now(player);
         for (int i = 0; i < g_nmodels; i++) {
             Model *m = &g_models[i];
-            if (m->lo != model || !m->head) continue;
+            if (m->lo != model || !m->has_head) continue;
             for (uint32_t a = m->head_lo; a < m->head_hi; a++) MEM_W8(a, m->head[a - m->head_lo]);
             ex_ponytail_update(player, model, inv);
             if (inv) {

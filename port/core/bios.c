@@ -8,6 +8,7 @@
 #include "log.h"
 #include <setjmp.h>
 #include <stdio.h>
+#include "gamestate.h"   /* last: what follows is part of the saved game machine */
 
 /* ---------------------------------------------------------------- heap (A33/A34/A37/A38/A39) */
 static uint32_t heap_start, heap_end;
@@ -155,7 +156,7 @@ static void return_from_exception(void) {
 /* ---------------------------------------------------------------- threads (B0E/B0F/B10) */
 #include "coro.h"
 #define MAX_THREADS 8
-typedef struct { int used; CPUState regs; uint32_t pc; Coro *coro; } Thread;
+typedef struct { int used; CPUState regs; uint32_t pc; int coro; } Thread;   /* coro: its coroutine (number = thread) is set up */
 static Thread g_th[MAX_THREADS];
 static int g_cur_th;
 
@@ -166,11 +167,10 @@ static void thread_entry(void *arg) {
 }
 
 static uint32_t open_thread(uint32_t pc, uint32_t sp, uint32_t gp) {
-    if (!g_th[0].used) { g_th[0].used = 1; g_th[0].coro = coro_init_main(); }
+    if (!g_th[0].used) { g_th[0].used = 1; g_th[0].coro = 1; }   /* the main thread: coroutine 0 (main.c) */
     for (int i = 1; i < MAX_THREADS; i++)
         if (!g_th[i].used && i != g_cur_th) {  /* a thread that closed itself is still running: not yet */
             Thread *t = &g_th[i];
-            if (t->coro) coro_destroy(t->coro);   /* the previous thread in this slot (it closed itself) */
             memset(t, 0, sizeof *t);
             t->used = 1;
             t->pc = pc;
@@ -191,12 +191,15 @@ static void change_thread(uint32_t h) {
     if (i == g_cur_th) return;
     Thread *from = &g_th[g_cur_th], *to = &g_th[i];
     from->regs = cpu;                          /* resumes later with v0 = 1 */
-    if (!to->coro) to->coro = coro_create(thread_entry, to, 1u << 20);
-    if (!to->coro) rt_fatal("could not create host coroutine for thread %d", i);
+    if (!to->coro) { coro_prepare(i, thread_entry, to); to->coro = 1; }   /* (again, after the slot was reused) */
     g_cur_th = i;
     cpu = to->regs;
-    coro_switch(to->coro);
+    coro_switch(i);
 }
+
+/* For save states: not while an exception handler runs (its way back, g_rfe_jb, is kept for that one run). Where
+ * the threads are parked is part of the state (coro.h), so anywhere else will do. */
+int bios_can_save(void) { return !g_in_exception; }
 
 /* ---------------------------------------------------------------- dispatch */
 void bios_call(int table, uint32_t fn) {

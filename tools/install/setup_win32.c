@@ -295,10 +295,21 @@ static void delete_in(const wchar_t *dir, const wchar_t *name) {
     DeleteFileW(p);
 }
 
+static void delete_dir_in(const wchar_t *dir, const wchar_t *name) {
+    wchar_t d[MAX_PATH + 2] = {0};
+    path_join(d, dir, name);
+    d[wcslen(d) + 1] = 0;                       /* SHFileOperation wants a double-NUL-terminated list */
+    SHFILEOPSTRUCTW op = {0};
+    op.wFunc = FO_DELETE;
+    op.pFrom = d;
+    op.fFlags = FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT;
+    if (GetFileAttributesW(d) != INVALID_FILE_ATTRIBUTES) SHFileOperationW(&op);
+}
+
 static int uninstall(const wchar_t *dir) {
     if (MessageBoxW(NULL, L"Remove ReLayer from this PC?", L"ReLayer", MB_YESNO | MB_ICONQUESTION) != IDYES)
         return 1;
-    int saves = MessageBoxW(NULL, L"Also delete your settings, controls and the game's saved settings and scores?\n\n"
+    int saves = MessageBoxW(NULL, L"Also delete your settings, controls, save states and the game's saved settings and scores?\n\n"
                                   L"Choose No to keep them for next time.",
                             L"ReLayer", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES;
     static const wchar_t *files[] = {EXE_NAME, L"setup.log", L"fgtlayer.log", L"fgtlayer.old.log", L"screen.bmp", L"vram.bmp",
@@ -310,23 +321,15 @@ static int uninstall(const wchar_t *dir) {
     path_join(rom, dir, L"rom");
     for (unsigned i = 0; i < sizeof roms / sizeof roms[0]; i++) delete_in(rom, roms[i]);
     RemoveDirectoryW(rom);
-    /* folders: the extra fighter's files (made from the player's EX2 Plus ROM), and the (empty) log folder the
-     * NVIDIA driver leaves in the folder a game runs from */
-    static const wchar_t *dirs[] = {L"extra", L"NVIDIA Corporation"};
-    for (unsigned i = 0; i < sizeof dirs / sizeof dirs[0]; i++) {
-        wchar_t d[MAX_PATH + 2] = {0};
-        path_join(d, dir, dirs[i]);
-        d[wcslen(d) + 1] = 0;                   /* SHFileOperation wants a double-NUL-terminated list */
-        SHFILEOPSTRUCTW op = {0};
-        op.wFunc = FO_DELETE;
-        op.pFrom = d;
-        op.fFlags = FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT;
-        if (GetFileAttributesW(d) != INVALID_FILE_ATTRIBUTES) SHFileOperationW(&op);
-    }
+    /* folders: the extra fighter's files (made from the player's EX2 Plus ROM), the menu's fan art, and the (empty)
+     * log folder the NVIDIA driver leaves in the folder a game runs from */
+    static const wchar_t *dirs[] = {L"extra", L"fanart", L"NVIDIA Corporation"};
+    for (unsigned i = 0; i < sizeof dirs / sizeof dirs[0]; i++) delete_dir_in(dir, dirs[i]);
     if (saves) {
         delete_in(dir, L"settings.ini");
         delete_in(dir, L"controls.ini");
         delete_in(dir, L"eeprom.bin");
+        delete_dir_in(dir, L"saves");           /* save states */
     }
     remove_shortcut(CSIDL_DESKTOPDIRECTORY);
     remove_shortcut(CSIDL_PROGRAMS);

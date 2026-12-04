@@ -8,6 +8,7 @@
 #include "log.h"
 #include <string.h>
 #include <stdio.h>
+#include "gamestate.h"   /* last: what follows is part of the saved game machine */
 
 /* ------------------------------------------------------------------ CPU state */
 static uint32_t ER[8];
@@ -769,14 +770,63 @@ void h8_debug_dump(void) {
     memset(pch_pc, 0, sizeof pch_pc);
 }
 
+/* States until the next timer event (compare match or overflow) on any running ITU channel. */
+static int64_t itu_states_to_event(void) {
+    int64_t best = INT64_MAX;
+    for (int c = 0; c < 5; c++) {
+        if (!((tstr >> c) & 1)) continue;
+        const ItuCh *t = &itu[c];
+        int tpsc = t->tcr & 7;
+        if (tpsc > 3) continue;
+        uint32_t to_a = (uint16_t)(t->gra - t->tcnt), to_b = (uint16_t)(t->grb - t->tcnt);
+        uint32_t ticks = 0x10000u - t->tcnt;
+        if (to_a && to_a < ticks) ticks = to_a;
+        if (to_b && to_b < ticks) ticks = to_b;
+        int64_t st = ((int64_t)ticks << tpsc) - (int64_t)t->prescale_acc;
+        if (st < best) best = st;
+    }
+    return best;
+}
+
+/* The sound program's idle loop: it sets a flag in its RAM and spins until an interrupt handler clears it
+ *     00180C  mov.b @0x084050,r0l
+ *     001812  bne 0x00180C
+ * which is most of its time. Nothing but an interrupt can end it (the main CPU can't reach that address and
+ * doesn't run during h8_run), and an interrupt needs a timer event or an IRQ line, which only change between
+ * h8_run calls. So whole turns of the loop are skipped up to just before the next timer event or the end of
+ * this run, and everything after lands on the same instruction at the same state count as before: the same
+ * sound, half the work. (h8_idle_skip = 0 turns it off, to compare.) */
+#define IDLE_PC 0x00180Cu
+#define IDLE_FLAG 0x084050u
+GAMESTATE_END
+int h8_idle_skip = 1;
+static int64_t g_idle_cost;      /* states per turn of the idle loop, once measured (always the same) */
+GAMESTATE_BEGIN
+
 int h8_run(int cycles) {
     states = 0;
     pc_hist(PC);
+    int64_t idle_mark = -1;
     while (states < cycles) {
         int64_t before = states;
         if (!(CCR & F_I)) {
             int v = pending_vector();
             if (v >= 0) take_exception(v);
+        }
+        /* after the interrupt check: an interrupt already waiting is taken first, as without the skip */
+        if (PC == IDLE_PC && h8_idle_skip && !sleeping) {
+            if (h8ext_r8(IDLE_FLAG) == 0) idle_mark = -1;
+            else if (idle_mark >= 0 && g_idle_cost == 0) {                     /* one turn, measured */
+                g_idle_cost = states - idle_mark;
+                if (g_idle_cost > 16) g_idle_cost = 0;      /* an interrupt came in between: measure again */
+            }
+            else if (g_idle_cost > 0) {
+                int64_t room = itu_states_to_event() - 1, left = (int64_t)cycles - states - 1;
+                if (left < room) room = left;
+                int64_t turns = room > 0 ? room / g_idle_cost : 0;
+                states += turns * g_idle_cost;          /* the timers catch up below, with this step */
+            }
+            if (idle_mark < 0 || g_idle_cost == 0) idle_mark = states;
         }
         if (sleeping) {
             /* idle until a timer or IRQ fires: advance time in small chunks */

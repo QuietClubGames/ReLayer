@@ -13,7 +13,7 @@ ID3D11Device        *d3d_dev(void);
 ID3D11DeviceContext *d3d_ctx(void);
 D3DCompileFn         d3d_compiler(void);
 int                  d3d_picture_height(void);      /* height of the 4:3 picture area in the window */
-int                  d3d_blit_and_present(ID3D11ShaderResourceView *picture, int linear);
+int                  d3d_blit_and_present(ID3D11ShaderResourceView *picture, int linear, int wide);   /* wide: 16:9 */
 
 /* gpu_hd_d3d11.c */
 ID3D11ShaderResourceView *hd_d3d_render(const HdFrame *f);   /* NULL if it can't */

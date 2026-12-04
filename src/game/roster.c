@@ -26,6 +26,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "gamestate.h"   /* last: what follows is part of the saved game machine */
 
 #define RING 0x802E9C84u
 #define EXTRA_SLOT 20
@@ -38,6 +39,7 @@
 
 /* The extra fighter's folder: FGT_FILE_DIR (development, e.g. ex2mod), or "extra" in the game's folder, which Setup
  * makes from the player's own Street Fighter EX2 Plus ROM (tools/install/build_from_rom.py). NULL: none. */
+GAMESTATE_END        /* found once per run: not part of the machine (a save file must not hold the address) */
 const char *extra_dir(void) {
     static int init;
     static const char *dir;
@@ -51,6 +53,7 @@ const char *extra_dir(void) {
     }
     return dir;
 }
+GAMESTATE_BEGIN
 
 void f_802A9FCC_orig(void);
 void f_802A9D54_orig(void);

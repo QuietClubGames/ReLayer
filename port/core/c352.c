@@ -5,6 +5,7 @@
  */
 #include "c352.h"
 #include <string.h>
+#include "gamestate.h"   /* last: what follows is part of the saved game machine */
 
 enum {
     FLG_BUSY = 0x8000, FLG_KEYON = 0x4000, FLG_KEYOFF = 0x2000, FLG_LOOPTRG = 0x1000,
@@ -32,7 +33,9 @@ typedef struct {
 static Voice v[32];
 static uint16_t control, rnd = 0x1234;
 static int16_t mulaw[256];
+GAMESTATE_END        /* the sample ROM, loaded at start: not part of the machine */
 static const uint8_t *rom;
+GAMESTATE_BEGIN
 static uint32_t rom_mask;
 
 void c352_init(const uint8_t *wave_rom, uint32_t size) {

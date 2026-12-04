@@ -52,3 +52,4 @@ main 80216234   # motion steps: the same
 main 80216A70   # the same
 main 80215E98   # the same
 main 80215284   # the same
+main 802AA43C   # select: colour from the button, every costume without codes (src/game/costumes.c)

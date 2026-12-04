@@ -14,9 +14,12 @@
 #include "log.h"
 #include <stdlib.h>
 #include <string.h>
+#include "gamestate.h"   /* last: what follows is part of the saved game machine */
 
+GAMESTATE_END        /* the ROM, copied at start: not part of the machine (a save file must not hold its address) */
 static uint8_t *rom;                /* big-endian H8 image */
 static uint32_t rom_size;
+GAMESTATE_BEGIN
 /* Shared RAM is 16-bit wide. Stored here in the main CPU's little-endian byte order:
  * the H8 (big-endian) sees byte address a at g_shared[a ^ 1]; 16-bit words are identical on both sides. */
 static uint8_t g_shared[0x10000];

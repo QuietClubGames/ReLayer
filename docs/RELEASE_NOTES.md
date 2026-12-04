@@ -1,5 +1,63 @@
 # ReLayer release notes
 
+## 0.1.7
+
+**Save states, widescreen, a new menu, every costume, and online versus (experimental).** Install it over 0.1.6
+(settings are kept).
+
+- **Save states.** Eight slots, each with a picture of its moment, kept in the `saves` folder so they are
+  still there next time. Quick save **Back + RB** / **F5**, quick load **Back + LB** / **F8**, choose the
+  slot **Back + D-pad left / right** / **F6 / F7**, undo a load **Back + LT** / **F4** (press again to redo
+  it), and the save states page **Back + Y** / **F1**. All of them can be changed in Controls (Show: Save
+  states), including the button you hold. While Back is held the game ignores the buttons that go with it;
+  Back on its own still inserts a coin. Off in online play.
+- **A new menu**: a slanted steel strip with the sections down the left (Resume, Save states, Picture,
+  Sound, Controls, System, Online, Quit) and the settings on the right. It works in two steps: up and down
+  choose a section (its page shows dimmed), A goes in, B comes back out, B on the list or Start goes back to
+  the game, LB / RB still jump between sections. System, Menu style: **Quick** keeps the old one-step way.
+  Quit opens a box: back to the game, restart the game, or quit to the desktop. The strip shows a faint
+  picture, each one placed so its face sits in the same spot: the game's own fighters (read from your ROM),
+  fan art of Blair Dame (credited in the README), the original menu picture, or a mix (Picture, Menu pictures).
+- **Peek**: hold **Y** (P on the keyboard) in the menu and it fades away to the paused game at full size with
+  your current settings; let go and the menu is back.
+- **Screen filter preview**: while the Screen filter row is chosen, a card beside it shows the paused game
+  through the filter, with the filter's name under it.
+- **Four more options.** Sound: **Sound in the background** (on by default) and **Sound output** (Automatic or
+  any of the PC's sound devices by name, switched straight away). System: **Pause in the background** (off by
+  default: the game stands still while another window is in front; not during online play) and **Menu mouse**
+  (off by default: point and click, right click goes back, the wheel moves).
+- The Game page's settings and the old System page (the arcade's operator menu) are now one page, System.
+- **Widescreen.** Picture, Picture shape: **Widescreen** (with Enhanced graphics). Fights fill a 16:9 screen:
+  the game draws more of the stage at the sides, so nothing is stretched, and the health bars, timer and names
+  keep their shape, out at the screen edges (or in the arcade's places: Picture, Health bars); the
+  bottom bar (names and super meters) is drawn a little bigger so it reaches both edges without
+  stretching. Screens without a fight (title, character select, VS) stay 4:3, with black sides or a dark
+  blurred copy of the picture (Picture, Sides on 4:3 screens). The window becomes 16:9. Online, the host's choice is used by both players.
+- **Every costume, no codes.** On the character select screen the attack button picks the costume. Blair:
+  light or medium punch / kick for her white leotard / red mesh, heavy punch / kick for her black / teal
+  bodysuits (with Uncensored off she has only the bodysuits, as in the World version). Exodus: each of the six
+  buttons is a colour, and holding Start while picking gives six more (12 in all; the arcade needed a secret
+  code). Joe: medium punch or kick for his hidden human form, which the arcade only showed on a hidden test
+  screen. Everyone else: punch or kick, as before.
+- With Enhanced graphics the two health bars look the same: the arcade drew player 2's a little short of the
+  timer and player 1's a little short of the screen edge.
+- The arcade's service switch moved from F1 to F3 (F1 is now the save states page).
+
+- **Two players online, with rollback.** Menu, **Online**: one player hosts, the other types the host's
+  address and joins. Both games restart from power on together, with the host's settings. Each player's
+  presses reach the other a couple of frames late (the input delay, 2 by default); when they are later than
+  that, the game guesses and quietly corrects itself if the guess was wrong. See the README, "Playing online".
+- **Not yet tried by real players over the internet.** It has been tested on one PC: two copies of the game
+  linked through simulated connections up to 120 ms each way, with jitter and up to 10% of packets lost, for
+  9000 frames at a time. Both copies and an ordinary run given the same presses ended with identical memory,
+  and the copies' memory checks on the way (every second) all matched. Please report how it goes, with both
+  players' `fgtlayer.log`.
+- Connections are direct (no server): over the internet the host forwards UDP port 7600 on their router, or
+  both use a virtual-LAN tool such as Tailscale, ZeroTier or Radmin VPN.
+- During an online game the arcade settings and the operator menu (System page) are switched off, and `eeprom.bin` is not
+  written. If the other player leaves or the connection drops, the game says so and goes back to ordinary play.
+- With the frame-rate counter on, it also shows the ping during an online game.
+
 ## 0.1.6
 
 - **CRT screen filter:** menu, Display, Screen filter: **CRT** or **CRT (curved)**. The look of the arcade

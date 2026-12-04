@@ -13,6 +13,7 @@ uint8_t  eeprom_get(int idx);                 /* settings EEPROM, byte index 0-0
 void     eeprom_set(int idx, uint8_t v);
 /* host local time for the board's real-time clock (implemented by the platform layer) */
 void     plat_local_time(int *year, int *month, int *day, int *weekday, int *hour, int *minute, int *second);
+uint8_t *eeprom_data(void);     /* the 2 KB settings EEPROM (online play: the host's is copied to the joiner) */
 extern int g_eeprom_volatile;   /* set before running: blank EEPROM in memory only */
 
 /* cpu.c */

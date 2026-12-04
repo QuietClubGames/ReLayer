@@ -13,6 +13,11 @@ void settings_defaults(Settings *s) {
     s->volume = 100;
     s->unlock_all = 1;
     s->uncensored = 1;
+    s->online_port = 7600;
+    s->online_delay = 2;
+    s->save_slot = 1;
+    s->bg_sound = 1;               /* as before: the sound carries on behind other windows */
+    s->bg_pause = 0;               /* off: the owner doesn't want the game stopping by itself */
 }
 
 int settings_quality_scale(int q) {
@@ -24,7 +29,9 @@ static const struct { const char *key; size_t ofs; int lo, hi; } k_fields[] = {
     {"display_mode", offsetof(Settings, display_mode), 0, 2},
     {"window_size", offsetof(Settings, window_size), 0, 4},
     {"monitor", offsetof(Settings, monitor), 0, 16},
-    {"picture_shape", offsetof(Settings, aspect), 0, 2},
+    {"picture_shape", offsetof(Settings, aspect), 0, 3},
+    {"widescreen_health_bars", offsetof(Settings, wide_hud), 0, 1},
+    {"widescreen_sides", offsetof(Settings, wide_sides), 0, 1},
     {"enhanced_graphics", offsetof(Settings, enhanced), 0, 1},
     {"quality", offsetof(Settings, quality), 0, 5},
     {"perspective_correct", offsetof(Settings, perspective), 0, 1},
@@ -35,6 +42,14 @@ static const struct { const char *key; size_t ofs; int lo, hi; } k_fields[] = {
     {"mute", offsetof(Settings, mute), 0, 1},
     {"unlock_all_characters", offsetof(Settings, unlock_all), 0, 1},
     {"uncensored", offsetof(Settings, uncensored), 0, 1},
+    {"online_port", offsetof(Settings, online_port), 1024, 65535},
+    {"online_delay", offsetof(Settings, online_delay), 0, 8},
+    {"menu_pictures", offsetof(Settings, menu_pictures), 0, 3},
+    {"save_slot", offsetof(Settings, save_slot), 1, 8},
+    {"sound_in_background", offsetof(Settings, bg_sound), 0, 1},
+    {"pause_in_background", offsetof(Settings, bg_pause), 0, 1},
+    {"menu_style", offsetof(Settings, menu_style), 0, 1},
+    {"menu_mouse", offsetof(Settings, menu_mouse), 0, 1},
 };
 
 int settings_load(Settings *s, const char *path) {
@@ -44,6 +59,8 @@ int settings_load(Settings *s, const char *path) {
     while (fgets(line, sizeof line, f)) {
         char key[64];
         int v;
+        if (sscanf(line, " online_address = %63s", s->online_address) == 1) continue;
+        if (sscanf(line, " sound_output = %159[^\r\n]", s->audio_device) == 1) continue;   /* (a name with spaces) */
         if (line[0] == '#' || sscanf(line, " %63[^= ] = %d", key, &v) != 2) continue;
         /* keys from older versions */
         if (!strcmp(key, "fullscreen")) { s->display_mode = v ? DISPLAY_BORDERLESS : DISPLAY_WINDOW; continue; }
@@ -69,6 +86,7 @@ int settings_save(const Settings *s, const char *path) {
     fprintf(f, "# ReLayer settings (written by the in-game menu: Tab / Esc, or Back + Start on a pad)\n");
     for (unsigned i = 0; i < sizeof k_fields / sizeof k_fields[0]; i++)
         fprintf(f, "%s = %d\n", k_fields[i].key, *(const int *)((const char *)s + k_fields[i].ofs));
+    fprintf(f, "online_address = %s\n", s->online_address);
     fclose(f);
     return 1;
 }

@@ -35,7 +35,11 @@ add_executable(fgtlayer
   port/core/c352.c port/core/exsnd.c
   port/core/s12sound.c
   port/core/log.c
+  port/core/gamestate.c
   port/pc/main.c
+  port/pc/savetest.c
+  port/pc/netplay.c
+  port/pc/savestates.c
   port/pc/coro_win32.c
   port/pc/video_win32.c
   port/pc/audio_win32.c
@@ -54,11 +58,14 @@ add_executable(fgtlayer
   src/game/ex_mirror.c
   src/game/ex_ponytail.c
   src/game/roster.c src/game/ex_pullum.c
-  src/game/arcade_settings.c)
+  src/game/arcade_settings.c src/game/costumes.c)
 target_include_directories(fgtlayer PRIVATE port/core src/game ${RECOMP_DIR})
 target_compile_options(fgtlayer PRIVATE -Wall -fno-strict-aliasing)
 target_include_directories(fgtlayer PRIVATE port/ui)
-target_link_libraries(fgtlayer PRIVATE recomp gdi32 user32 winmm d3d11 dxgi ole32 windowscodecs)
+target_link_libraries(fgtlayer PRIVATE recomp gdi32 user32 winmm d3d11 dxgi ole32 windowscodecs ws2_32 shell32)
+# Always at the same address (no address randomisation): a save state file holds the game threads' stacks, whose
+# return addresses point into the program, so they must mean the same in the next run (port/pc/savestates.c).
+target_link_options(fgtlayer PRIVATE -Wl,--disable-dynamicbase)
 
 # The icon and version details (tools/install/game.rc), as Setup builds them; fgtlayer.ico is made from the
 # menu art by make_package.py, so builds without it keep Windows' default icon.

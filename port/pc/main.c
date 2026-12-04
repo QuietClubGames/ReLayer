@@ -15,6 +15,10 @@
 #include "video.h"
 #include "audio.h"
 #include "script.h"
+#include "savetest.h"
+#include "savestates.h"
+#include "../core/coro.h"
+#include "netplay.h"
 #include "pad.h"
 #include "menu_host.h"
 #include "watchdog.h"
@@ -27,12 +31,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 void f_801F0000(void);
 
 static const char *g_rom_dir = "baserom";
 static long g_max_frames = 0;
 static int g_headless;
+static int g_scripted;           /* --script: a test run */
+static void bg_pause(void);
 static uint32_t g_screen[640 * 512];
 static int g_screen_w = 320, g_screen_h = 240;
 
@@ -52,6 +59,7 @@ static void grab_display(void) {
         }
 }
 
+static uint64_t g_rom_hash = 1469598103934665603ull;
 static uint8_t *load_file(const char *name, uint32_t *size_out) {
     char path[512];
     snprintf(path, sizeof path, "%s/%s", g_rom_dir, name);
@@ -65,8 +73,10 @@ static uint8_t *load_file(const char *name, uint32_t *size_out) {
     if (!buf || fread(buf, 1, (size_t)n, f) != (size_t)n) { fprintf(stderr, "cannot read %s\n", path); exit(1); }
     fclose(f);
     if (size_out) *size_out = (uint32_t)n;
+    for (long i = 0; i < n; i++) { g_rom_hash ^= buf[i]; g_rom_hash *= 1099511628211ull; }   /* online play compares it */
     return buf;
 }
+uint64_t plat_rom_hash(void) { return g_rom_hash; }
 
 static void write_rgb_bmp(const char *path, const uint32_t *rgb, int w, int h) {
     FILE *f = fopen(path, "wb");
@@ -159,6 +169,25 @@ static void find_game_files(int rom_given) {
 void plat_local_time(int *y, int *mo, int *d, int *wd, int *h, int *mi, int *s) {
     SYSTEMTIME t;
     GetLocalTime(&t);
+    static int fixed = -1;
+    static int64_t fixed_at;
+    if (fixed < 0) {                   /* FGT_CLOCK=<seconds since 1970> (tests): the clock online play would use */
+        const char *e = getenv("FGT_CLOCK");
+        fixed = e && *e;
+        if (fixed) fixed_at = _atoi64(e);
+    }
+    if (netplay_active() || fixed) {   /* online: both players' boards see the same clock, following the frames */
+        __time64_t sec = netplay_active() ? netplay_clock(g_frame) : fixed_at + (int64_t)(g_frame / 60);
+        struct tm tm;
+        if (!_gmtime64_s(&tm, &sec)) {
+            t.wYear = (WORD)(tm.tm_year + 1900); t.wMonth = (WORD)(tm.tm_mon + 1); t.wDay = (WORD)tm.tm_mday;
+            t.wDayOfWeek = (WORD)tm.tm_wday; t.wHour = (WORD)tm.tm_hour; t.wMinute = (WORD)tm.tm_min; t.wSecond = (WORD)tm.tm_sec;
+        }
+    } else if (getenv("FGT_FRAME_CLOCK")) {   /* experiment: a clock that follows the game's frames, not the PC */
+        uint64_t sec = g_frame / 60;
+        t.wYear = 2026; t.wMonth = 1; t.wDay = 1; t.wDayOfWeek = 4;
+        t.wHour = (WORD)(sec / 3600 % 24); t.wMinute = (WORD)(sec / 60 % 60); t.wSecond = (WORD)(sec % 60);
+    }
     *y = t.wYear; *mo = t.wMonth; *d = t.wDay; *wd = t.wDayOfWeek; *h = t.wHour; *mi = t.wMinute; *s = t.wSecond;
 }
 
@@ -169,7 +198,7 @@ static int g_cli_scale;          /* --render-scale N (testing) */
 static const char *g_wav_path;
 
 /* Keyboard -> cabinet (Xbox controllers are added by pad_apply). P1: arrows, Z X C, A S D, 1 = start, 5 = coin.
- * P2: I J K L, Q W E, 2 = start, 6 = coin. F2 = test button, F1 held = service DIP. */
+ * P2: I J K L, Q W E, 2 = start, 6 = coin. F2 = test button, F3 held = service DIP (F1 opens the save states). */
 /* Coins: a real coin closes the switch for a few hundredths of a second, and the game treats a switch held
  * much longer as a jammed coin and ignores it. So a press of the coin key / Back button becomes one short
  * pulse, however long it is held (like MAME's PORT_IMPULSE). Updated once per frame in coin_update(). */
@@ -204,12 +233,64 @@ static void coin_update(void) {
     }
 }
 
+/* Online-play tests: random but repeatable controls for one player as a function of the frame. `who` 0 is the
+ * host (coin at 1500, start at 1600), 1 the joiner (coin at 1700, start at 1760); from 1900 directions held a
+ * few frames and buttons tapped, never Start. Bit 0x0100 is the coin. */
+static uint16_t net_test_input(long f, int who) {
+    if (f >= 1500 + 200 * who && f < 1504 + 200 * who) return 0x0100;
+    if (f >= 1600 + 160 * who && f < 1606 + 160 * who) return 0x80;
+    if (f < 1900) return 0;
+    uint32_t x = (uint32_t)(f / 3) * 2654435761u ^ (uint32_t)(who + 7) * 0x9E3779B9u;
+    x ^= x >> 15; x *= 0x2C1B3C6Du; x ^= x >> 12; x *= 0x297A2D39u; x ^= x >> 15;
+    static const uint16_t dirs[] = {0, 0, 0x04, 0x08, 0x10, 0x20, 0x24, 0x28, 0x14, 0x18};
+    uint16_t v = dirs[x % 10];
+    static const uint16_t btn[] = {0x02, 0x01, 0x8000, 0x4000, 0x2000, 0x1000};
+    if ((x >> 8) % 3 == 0) v |= btn[(x >> 12) % 6];
+    return v;
+}
+static int g_net_test = -1;      /* FGT_NET_TEST=0/1: this copy's controls are net_test_input(frame, that) */
+static int g_net_solo = -1;      /* FGT_NET_SOLO=<delay>: an ordinary run given both test players, delayed */
+
+static void read_local(S12Inputs *in);
 void plat_read_inputs(S12Inputs *in) {
+    if (netplay_active()) {      /* online: the frame's agreed controls, nothing else */
+        uint16_t b[2];
+        netplay_inputs(b);
+        for (int i = 0; i < 2; i++) { in->player[i] = (uint16_t)(b[i] & ~0x0100); in->coin[i] = (uint8_t)((b[i] >> 8) & 1); }
+        return;
+    }
+    read_local(in);
+    if (g_net_solo >= 0) {
+        long f = (long)g_frame - g_net_solo;
+        for (int i = 0; i < 2; i++) {
+            uint16_t v = f > 0 ? net_test_input(f, i) : 0;
+            in->player[i] |= (uint16_t)(v & ~0x0100);
+            if (v & 0x0100) in->coin[i] = 1;
+        }
+    }
+}
+
+/* This player's controls for online play: both keyboard layouts and both controllers count (whichever the
+ * player uses), as cabinet bits with the coin as 0x0100. Read once a frame. */
+uint16_t plat_netplay_local_input(void) {
+    pad_poll();
+    coin_update();
+    S12Inputs in;
+    memset(&in, 0, sizeof in);
+    read_local(&in);
+    uint16_t v = (uint16_t)((in.player[0] | in.player[1]) & ~0x0140);   /* (0x40: the service switch, not online) */
+    if (in.coin[0] || in.coin[1]) v |= 0x0100;
+    if (g_net_test >= 0) v |= net_test_input((long)g_frame, g_net_test);
+    return v;
+}
+
+static void read_local(S12Inputs *in) {
     int blocked = !g_headless && menu_host_input_blocked();     /* menu open, or its button still held */
     if (!blocked) pad_apply(in);
     for (int i = 0; i < 2; i++) if (g_pad_coin_held[i]) in->player[i] &= (uint16_t)~0x80;   /* coin+start = menu */
     in->coin[0] = in->coin[1] = 0;              /* keyboard/controller coins arrive as the pulse below */
     script_inputs((long)g_frame, in);           /* scripted coins are already short presses */
+    if (savetest_active()) { in->player[0] |= savetest_input(0); in->player[1] |= savetest_input(1); }
     if (g_coin_pulse[0]) in->coin[0] = 1;
     if (g_coin_pulse[1]) in->coin[1] = 1;
     if (g_test_pulse > 0) in->test = 1;
@@ -225,7 +306,7 @@ void plat_read_inputs(S12Inputs *in) {
     for (unsigned i = 0; i < sizeof map / sizeof map[0]; i++)
         if (video_key(map[i].vk)) in->player[map[i].pl] |= map[i].bit;
     if (video_key(VK_F2)) in->test = 1;
-    if (video_key(VK_F1)) in->service_dip = 1;
+    if (video_key(VK_F3)) in->service_dip = 1;
 }
 
 static void at_exit(void) {
@@ -313,6 +394,10 @@ static void stress_tick(void) {
         const char *e = getenv("FGT_STRESS");
         checked = 1;
         if (!e || sscanf(e, "%d:%d", &start, &steps) != 2) steps = 0;
+        if (steps) {   /* the keys below work the menu the one-step way, starting on Picture */
+            g_settings.menu_style = 1;
+            ui_menu_set_page(UI_PAGE_PICTURE);
+        }
     }
     if (!steps || (long)g_frame < start) return;
     {   /* FGT_STRESS_KEYS=k1,k2,...: one key every 20 frames (hex virtual-key codes) */
@@ -369,7 +454,8 @@ static void stress_tick(void) {
             return;
         }
     }
-    {   /* FGT_STRESS_SWEEP: instead of random actions, every option of the Display, Audio, Controls and Game pages,
+    {   /* FGT_STRESS_SWEEP: instead of random actions, every option of the Picture, Sound, Controls (the game's
+         * buttons) and System (the arcade's settings, not the operator menu or the menu's own rows) pages,
          * one at a time: open the menu, step through its values (or toggle it twice), close, let the fight run */
         static int sweep = -1, n, k;
         static int keys[4000][2];                  /* key, frames to wait after it */
@@ -377,7 +463,7 @@ static void stress_tick(void) {
             sweep = getenv("FGT_STRESS_SWEEP") != NULL;
             if (sweep) {
 #define K(v, w) do { if (n < 4000) { keys[n][0] = (v); keys[n][1] = (w); n++; } } while (0)
-                static const int rows[4] = {10, 2, 11, 11};
+                static const int rows[4] = {12, 3, 11, 11};   /* each page's last row swept */
                 for (int pg = 0; pg < 4; pg++)
                     for (int r = 0; r < rows[pg] + 1; r++) {
                         K(-1, 10);
@@ -427,7 +513,26 @@ static void stress_tick(void) {
     if (!vk || phase == 4 || !seq[act][phase]) phase = 0;
 }
 
+static uint64_t ram_fingerprint(void) {
+    uint64_t h = 1469598103934665603ull;
+    for (uint32_t i = 0; i + 8 <= RAM_SIZE; i += 8) { uint64_t w; memcpy(&w, g_ram + i, 8); h ^= w; h *= 1099511628211ull; }
+    return h;
+}
+
+const uint32_t *plat_screen(int *w, int *h) { *w = g_screen_w; *h = g_screen_h; return g_screen; }
+void plat_after_load(void) { grab_display(); }
+
 void plat_vblank(void) {
+    savetest_vblank();          /* FGT_SAVETEST only */
+    if (netplay_active()) {
+        netplay_vblank();                              /* may put the machine back to an earlier frame */
+        if (netplay_replaying()) {                     /* a frame played again: not shown or heard */
+            static int16_t raw[2048 * 2];
+            while (s12sound_audio_take_raw(raw, 2048) == 2048) {}
+            uncensored_frame();
+            return;
+        }
+    } else savestates_point();                          /* a save, load or undo asked for (may go to another moment) */
     {
         LARGE_INTEGER now, freq;
         QueryPerformanceCounter(&now);
@@ -457,8 +562,10 @@ void plat_vblank(void) {
         g_work_over = 0;
     }
     grab_display();
-    pad_poll();
-    coin_update();
+    if (!netplay_active()) {    /* (online, netplay_vblank read the controls) */
+        pad_poll();
+        coin_update();
+    }
     uncensored_frame();
     if (g_test_pulse > 0) g_test_pulse--;
     {   /* debug: FGT_RAM_DUMP=<frame>:<path> writes the 4 MB RAM image at that frame */
@@ -468,6 +575,19 @@ void plat_vblank(void) {
             const char *e = getenv("FGT_RAM_DUMP");
             dump_frame = -1;
             if (e && sscanf(e, "%ld:%259s", &dump_frame, dump_path) != 2) dump_frame = -1;
+        }
+        static long every = -2;   /* FGT_RAM_DUMP_EVERY=<N>:<prefix>: <prefix>_<frame>.bin every N frames (studies) */
+        static char every_prefix[200];
+        if (every == -2) {
+            const char *e = getenv("FGT_RAM_DUMP_EVERY");
+            every = -1;
+            if (e && sscanf(e, "%ld:%199s", &every, every_prefix) != 2) every = -1;
+        }
+        if (every > 0 && g_frame % (uint64_t)every == 0) {
+            char p[260];
+            snprintf(p, sizeof p, "%s_%05llu.bin", every_prefix, (unsigned long long)g_frame);
+            FILE *f = fopen(p, "wb");
+            if (f) { fwrite(g_ram, 1, RAM_SIZE, f); fclose(f); }
         }
         if (dump_frame >= 0 && (long)g_frame == dump_frame) {
             FILE *f = fopen(dump_path, "wb");
@@ -589,19 +709,54 @@ void plat_vblank(void) {
         while (ui_menu_wants_pause()) {
             pad_poll();
             stress_tick();
+            netplay_idle();     /* online: the other player waits meanwhile */
             menu_host_frame(1.0f / 60.0f);
+            if (!netplay_active()) savestates_point();      /* from the menu's SAVE STATES page */
             if (!video_present(g_screen, g_screen_w, g_screen_h, gpu_hd_frame())) exit(0);
             video_wait_frame();
         }
+        bg_pause();
     }
     QueryPerformanceCounter(&g_work_start);
     if (g_max_frames > 0 && (long)g_frame >= g_max_frames) {
         rt_log("frame limit reached");
+        printf("[stop] reached %ld frames, RAM fingerprint %016llX\n", g_max_frames, (unsigned long long)ram_fingerprint());
+        fflush(stdout);
         exit(0);
     }
 }
 
+/* System > Pause in the background (off by default): the game stands still while another window is in front, the
+ * sound card held, a notice at the top, until the window is in front again (or the menu opens over it). Never
+ * online, never in test runs (they run unattended, often without the focus). The watchdog sees frames all along. */
+static int bg_pause_wanted(void) {
+    return g_settings.bg_pause && !video_focused() && !netplay_active() && !g_headless && !g_scripted && g_max_frames <= 0 &&
+           g_net_test < 0 && !getenv("FGT_UI_DEMO") && !getenv("FGT_STRESS") && !getenv("FGT_SAVETEST") && !getenv("FGT_FAKE_PAD");
+}
+static void bg_pause(void) {
+    if (!bg_pause_wanted()) return;
+    rt_log("paused while another window is in front");
+    ui_notice("Paused while another window is in front");
+    audio_pause(1);
+    while (bg_pause_wanted() && !ui_menu_wants_pause()) {
+        pad_poll();
+        menu_host_frame(1.0f / 60.0f);
+        if (!video_present(g_screen, g_screen_w, g_screen_h, gpu_hd_frame())) exit(0);
+        video_wait_frame();
+    }
+    ui_notice(NULL);
+    audio_pause(0);
+    rt_log("carrying on (the window is in front again)");
+}
+
+static NetplayOptions g_net = {0, NULL, 7600, 2, 0, 0};
+static void start_online(void);
+
 int main(int argc, char **argv) {
+    {   /* FGT_HEAP_SHIFT=<KB> (tests): allocations land elsewhere than usual (a save file must not depend on them) */
+        const char *e = getenv("FGT_HEAP_SHIFT");
+        if (e) { volatile char *p = malloc((size_t)atoi(e) * 1024u); if (p) p[0] = 1; }
+    }
     {
         int rom_given = 0;
         for (int i = 1; i < argc; i++) if (!strcmp(argv[i], "--rom")) rom_given = 1;
@@ -623,7 +778,10 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--render-scale") && i + 1 < argc) { extern int g_hd_scale_override; g_hd_scale_override = atoi(argv[++i]); g_cli_scale = g_hd_scale_override; }
         else if (!strcmp(argv[i], "--wav") && i + 1 < argc) g_wav_path = argv[++i];
         else if (!strcmp(argv[i], "--mute")) g_mute = 1;
-        else if (!strcmp(argv[i], "--script") && i + 1 < argc) { if (!script_load(argv[++i])) return 1; }
+        else if (!strcmp(argv[i], "--script") && i + 1 < argc) { if (!script_load(argv[++i])) return 1; g_scripted = 1; }
+        else if (!strcmp(argv[i], "--netplay-host") && i + 1 < argc) { g_net.host = 1; g_net.port = atoi(argv[++i]); }
+        else if (!strcmp(argv[i], "--netplay-join") && i + 1 < argc) g_net.join = argv[++i];
+        else if (!strcmp(argv[i], "--netplay-delay") && i + 1 < argc) g_net.delay = atoi(argv[++i]);
     }
     /* Scripted / headless runs always start from a blank EEPROM (first power-on) and never overwrite the
      * player's eeprom.bin. --keep-eeprom opts back in. */
@@ -654,6 +812,7 @@ int main(int argc, char **argv) {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
         disable_power_throttling();
     }
+    audio_set_device(g_settings.audio_device);     /* (Sound output: opened straight onto the chosen device) */
     if (!g_headless && !g_mute) audio_init(S12SND_OUT_RATE);
     if (!g_headless || getenv("FGT_FAKE_PAD")) pad_init("controls.ini");
     if (!g_headless) { watchdog_start(); menu_host_init(); }          /* applies the settings (full screen, graphics, volume...) */
@@ -666,21 +825,31 @@ int main(int argc, char **argv) {
     if (g_cli_scale) { extern int g_hd_scale_override; g_hd_scale_override = g_cli_scale; }
     if (g_wav_path) wav_open(g_wav_path, S12SND_OUT_RATE);
     hw_init();
+    { extern int h8_idle_skip; if (getenv("FGT_NO_IDLESKIP")) h8_idle_skip = 0; }   /* to compare: the sound CPU's idle skip off */
+    {   /* online-play tests (tools/netplay_test.py) */
+        const char *e = getenv("FGT_NET_TEST");
+        if (e && *e) g_net_test = atoi(e) ? 1 : 0;
+        e = getenv("FGT_NET_SOLO");
+        if (e && *e) g_net_solo = atoi(e);
+    }
+    if (g_net.host || g_net.join) start_online();
     cpu_set_sr(0x40000000u);       /* COP2 enabled, interrupts off */
     R(29) = 0x801FFFF0u;
     R(31) = 0;
     rt_log("starting game at 801F0000");
-    f_801F0000();
+    coro_run_main(f_801F0000);     /* the game's main thread, on a stack that save states include (coro.h) */
     rt_log("game returned to the loader");
     return 0;
 }
 
 /* ---- FGT_UI_DEMO=<prefix>: open the menu mid-fight, step through every page and save screenshots ---- */
 void menu_host_cancel_capture(void);
+static int demo_frames_ss;   /* do save state requests meanwhile, as the menu's pause loop does */
 static void demo_frames(int n) {
     for (int i = 0; i < n; i++) {
         pad_poll();
         menu_host_frame(1.0f / 60.0f);
+        if (demo_frames_ss) savestates_point();
         if (!video_present(g_screen, g_screen_w, g_screen_h, gpu_hd_frame())) exit(0);
         video_wait_frame();
     }
@@ -693,7 +862,11 @@ static void demo_shot(const char *prefix, const char *name) {
     d3d_request_backbuffer_save(p);
     demo_frames(1);
 }
-static void ui_demo(const char *prefix) {
+static void ui_demo(const char *prefix_env) {
+    /* (in the program's own memory, at the same address in every run: this stack can be loaded by a later run,
+     * and getenv's string is somewhere else then) */
+    static char prefix[200];
+    snprintf(prefix, sizeof prefix, "%s", prefix_env);
     Settings saved = g_settings;
     if (getenv("FGT_UI_DEMO_BORDERLESS")) {        /* the menu's own way of switching to borderless */
         ui_menu_toggle(UI_DEV_PAD);
@@ -709,16 +882,131 @@ static void ui_demo(const char *prefix) {
         rt_log("ui demo done");
         exit(0);
     }
-    if (getenv("FGT_UI_DEMO_MENU")) {              /* just the menu open over the game: one picture per page */
+    if (getenv("FGT_UI_DEMO_MOUSE")) {             /* the menu by mouse (Menu mouse on): sections, a row, B, the Quit box */
+        g_settings.menu_mouse = 1;
         ui_menu_toggle(UI_DEV_PAD);
+        demo_frames(60);
+        ui_mouse(UI_MOUSE_MOVE, 215, 545); ui_mouse(UI_MOUSE_LEFT, 215, 545);     /* SOUND: in one click */
+        demo_frames(30);
+        demo_shot(prefix, "mouse_1_sound");
+        ui_mouse(UI_MOUSE_MOVE, 1300, 420);                                      /* pointing at a row */
+        demo_frames(20);
+        demo_shot(prefix, "mouse_2_row");
+        ui_mouse(UI_MOUSE_RIGHT, 1300, 420);                                     /* right click: back to the list */
+        demo_frames(30);
+        demo_shot(prefix, "mouse_3_back");
+        ui_mouse(UI_MOUSE_WHEEL_DOWN, 1300, 420);                                /* the wheel: next section */
+        demo_frames(30);
+        demo_shot(prefix, "mouse_4_wheel");
+        ui_mouse(UI_MOUSE_MOVE, 195, 880); ui_mouse(UI_MOUSE_LEFT, 195, 880);     /* QUIT: its box */
+        demo_frames(30);
+        demo_shot(prefix, "mouse_5_quitbox");
+        ui_mouse(UI_MOUSE_RIGHT, 195, 880);
+        demo_frames(30);
+        demo_shot(prefix, "mouse_6_quitbox_closed");
+        g_settings = saved;
+        settings_save(&g_settings, "settings.ini");
+        rt_log("ui demo done");
+        exit(0);
+    }
+    if (getenv("FGT_UI_DEMO_ART")) {               /* every menu picture in the strip in turn (the contact sheet) */
+        ui_menu_toggle(UI_DEV_PAD);
+        demo_frames(60);
+        const int n = uip_art_count();
+        for (int i = 0; i < n; i++) {
+            char name[64];
+            snprintf(name, sizeof name, "art_%02d_%s", i, uip_art_pick(i));
+            demo_frames(4);
+            demo_shot(prefix, name);
+        }
+        g_settings = saved;
+        settings_save(&g_settings, "settings.ini");
+        rt_log("ui demo done");
+        exit(0);
+    }
+    if (getenv("FGT_UI_DEMO_MENU")) {              /* just the menu open over the game: one picture per page */
+        /* FGT_UI_DEMO_MENU: b = borderless full screen; s = the save state keys first (F5, F6, F8, F4); sl = load slot 1
+         * saved by an earlier s run instead (a fresh-run load). FGT_UI_DEMO_PICTURES=0-3: the menu's pictures. */
+        if (getenv("FGT_UI_DEMO_MENU")[0] == 'b') { video_apply_display(DISPLAY_BORDERLESS, saved.window_size, 0); demo_frames(90); }
+        demo_shot(prefix, "fight");                 /* the fight as it is, before the menu */
+        if (getenv("FGT_UI_DEMO_PICTURES")) g_settings.menu_pictures = atoi(getenv("FGT_UI_DEMO_PICTURES"));
+        if (strchr(getenv("FGT_UI_DEMO_MENU"), 's')) {   /* 's': the save state keys first (saves into saves\) */
+            /* A load goes back into the middle of an earlier step (this stack is part of the saved moment), so
+             * the step count is a host global, and each wait shoots the latest step's picture. */
+            static const int keys[6] = {SS_SAVE, SS_NEXT, SS_SAVE, SS_PREV, SS_LOAD, SS_UNDO};
+            static const char *const shots[6] = {"ss1_saved", "ss2_slot", NULL, NULL, "ss3_loaded", "ss4_undone"};
+            static int step, shot_done[6];
+            demo_frames_ss = 1;
+            if (strchr(getenv("FGT_UI_DEMO_MENU"), 'l')) {   /* 'l': load slot 1 from an earlier run's 's' instead */
+                step = 6;                                    /* (that moment is inside this loop: it shoots ss4) */
+                video_inject_key(pad_map()->ss_key[SS_LOAD]);
+                demo_frames(60);
+                rt_log("ui demo: still here, so the load didn't happen");
+            }
+            while (step < 6) {
+                video_inject_key(pad_map()->ss_key[keys[step++]]);   /* the keyboard keys (F5 ...), as pressed */
+                demo_frames(20);
+                if (shots[step - 1] && !shot_done[step - 1]) { shot_done[step - 1] = 1; demo_shot(prefix, shots[step - 1]); }
+                demo_frames(150);
+            }
+            demo_frames_ss = 0;
+        }
+        /* the two-step menu: it opens on the list of sections (Picture's page dimmed), A goes in, B comes back */
+        ui_menu_set_page(UI_PAGE_PICTURE);
+        ui_menu_toggle(UI_DEV_PAD);
+        ui_menu_set_focus(0);
         demo_frames(45);
-        demo_shot(prefix, "menu_display");
+        demo_shot(prefix, "menu_list_picture");
+        ui_key(UI_OK, UI_DEV_PAD);
+        demo_frames(30);
+        demo_shot(prefix, "menu_picture");
+        ui_menu_test_row("Screen filter");          /* the preview card */
+        demo_frames(40);
+        demo_shot(prefix, "menu_filter_card");
+        ui_key(UI_BACK, UI_DEV_PAD);
+        static const char *pages[] = {"menu_sound", "menu_controls", "menu_system", "menu_online"};
         for (int k = 0; k < 4; k++) {
-            static const char *pages[] = {"menu_audio", "menu_controls", "menu_game", "menu_system"};
-            ui_key(UI_NEXT_TAB, UI_DEV_PAD);
+            ui_key(UI_DOWN, UI_DEV_PAD);
+            ui_key(UI_OK, UI_DEV_PAD);
             demo_frames(30);
             demo_shot(prefix, pages[k]);
+            if (k == 1) {                          /* Controls: the save state buttons */
+                ui_key(UI_RIGHT, UI_DEV_PAD);        /* (the cursor starts on Show) */
+                demo_frames(20);
+                demo_shot(prefix, "menu_controls_ss");
+                ui_key(UI_LEFT, UI_DEV_PAD);
+            }
+            if (k == 2) {                          /* System's lower rows (Menu style, Menu mouse), keyboard hints */
+                for (int i = 0; i < 15; i++) ui_key(UI_DOWN, UI_DEV_KEYBOARD);   /* (16 rows: the last one) */
+                demo_frames(20);
+                demo_shot(prefix, "menu_system_end_keys");
+            }
+            ui_key(UI_BACK, UI_DEV_PAD);
         }
+        ui_key(UI_DOWN, UI_DEV_PAD);               /* QUIT, then its box */
+        demo_frames(30);
+        demo_shot(prefix, "menu_list_quit");
+        ui_key(UI_OK, UI_DEV_PAD);
+        demo_frames(30);
+        demo_shot(prefix, "menu_quitbox");
+        ui_key(UI_BACK, UI_DEV_PAD);
+        ui_key(UI_DOWN, UI_DEV_PAD);               /* RESUME (the page slides away) */
+        demo_frames(30);
+        demo_shot(prefix, "menu_list_resume");
+        ui_key(UI_DOWN, UI_DEV_PAD);               /* SAVE STATES */
+        ui_key(UI_OK, UI_DEV_PAD);
+        demo_frames(30);
+        demo_shot(prefix, "menu_saves");
+        ui_key(UI_BACK, UI_DEV_PAD);
+        ui_key(UI_DOWN, UI_DEV_PAD);               /* Peek on Picture, Screen filter */
+        ui_key(UI_OK, UI_DEV_PAD);
+        ui_menu_test_row("Screen filter");
+        for (int i = 0; i < 4; i++) ui_key(UI_RIGHT, UI_DEV_PAD);   /* Sharp -> CRT (curved) */
+        demo_frames(30);
+        demo_shot(prefix, "menu_filter_card_crt");
+        ui_menu_test_peek();
+        demo_frames(30);
+        demo_shot(prefix, "menu_peek");
         g_settings = saved;
         settings_save(&g_settings, "settings.ini");
         rt_log("ui demo done");
@@ -795,4 +1083,95 @@ static void ui_demo(const char *prefix) {
     settings_save(&g_settings, "settings.ini");
     rt_log("ui demo done");
     exit(0);
+}
+
+/* ---------------------------------------------------------------- online play (netplay.c) */
+/* One frame of a waiting screen before the game starts: the message box over a black picture. 1: cancelled
+ * (Esc, or B on a controller). */
+int plat_netplay_lobby(const char *title, const char *body) {
+    if (g_headless) { Sleep(2); return 0; }
+    static uint32_t black[320 * 240];
+    ui_dialog(title, body, "Esc", "Cancel");
+    ui_update(1.0f / 60.0f);
+    pad_poll();
+    int cancel = 0, vk;
+    while ((vk = video_pop_key()) != 0) if (vk == VK_ESCAPE) cancel = 1;
+    {
+        static uint32_t before;
+        uint32_t held = pad_held_all();
+        if ((held & ~before) & (1u << SRC_B)) cancel = 1;
+        before = held;
+    }
+    {   /* FGT_LOBBY_SHOT=<path> (tests): save the waiting screen after a second, then stop */
+        static int frames;
+        const char *shot = getenv("FGT_LOBBY_SHOT");
+        if (shot && ++frames == 60) d3d_request_backbuffer_save(shot);
+        if (shot && frames == 62) exit(0);
+    }
+    if (!video_present(black, 320, 240, NULL)) exit(0);
+    video_wait_frame();
+    if (cancel) ui_dialog(NULL, NULL, NULL, NULL);
+    return cancel;
+}
+
+/* While the game waits for the other player: the window keeps working, and after a moment the picture shows
+ * a notice. NULL: not waiting (any more). */
+void plat_netplay_stall(const char *notice) {
+    static int shown;
+    if (g_headless) return;
+    if (!notice) {
+        if (shown) { shown = 0; ui_notice(NULL); }
+        if (!video_pump()) exit(0);
+        return;
+    }
+    shown = 1;
+    ui_notice(notice);
+    ui_update(1.0f / 60.0f);
+    if (!video_present(g_screen, g_screen_w, g_screen_h, gpu_hd_frame())) exit(0);
+    video_wait_frame();
+}
+
+/* A message box until Enter / Esc / A / B. */
+static void message_box(const char *title, const char *body) {
+    ui_dialog(title, body, "Enter", "OK");
+    static uint32_t black[320 * 240];
+    uint32_t before = ~0u;
+    for (int done = 0; !done;) {
+        ui_update(1.0f / 60.0f);
+        pad_poll();
+        int vk;
+        while ((vk = video_pop_key()) != 0) if (vk == VK_ESCAPE || vk == VK_RETURN || vk == VK_SPACE) done = 1;
+        uint32_t held = pad_held_all();
+        if ((held & ~before) & ((1u << SRC_A) | (1u << SRC_B))) done = 1;
+        before = held;
+        if (!video_present(g_frame ? g_screen : black, g_frame ? g_screen_w : 320, g_frame ? g_screen_h : 240, NULL)) exit(0);
+        video_wait_frame();
+    }
+    ui_dialog(NULL, NULL, NULL, NULL);
+}
+
+void plat_netplay_ended(const char *why) {
+    if (g_headless) { fprintf(stderr, "Online play ended: %s\n", why); exit(3); }
+    message_box("THE ONLINE GAME HAS ENDED", why);
+    menu_host_relaunch("");          /* back to ordinary play: the game starts again */
+    exit(0);
+}
+
+/* --netplay-host / --netplay-join: connect before the game starts. If it fails, say why and play offline. */
+static void start_online(void) {
+    g_net.max_frames = g_max_frames;
+    g_net.headless = g_headless;
+    if (g_net.delay < 0) g_net.delay = 0;
+    if (g_net.delay > 8) g_net.delay = 8;
+    const char *why = "";
+    if (netplay_start(&g_net, &why)) {
+        g_eeprom_volatile = 1;       /* the session's settings memory stays in memory: eeprom.bin is left alone */
+        ui_dialog(NULL, NULL, NULL, NULL);
+        ui_toast(netplay_is_host() ? "Connected: you are player 1" : "Connected: you are player 2");
+        return;
+    }
+    rt_log("netplay: not started: %s", *why ? why : "cancelled");
+    if (g_headless) { fprintf(stderr, "Online play could not start: %s\n", why); exit(2); }
+    ui_dialog(NULL, NULL, NULL, NULL);
+    if (*why) message_box("ONLINE PLAY COULD NOT START", why);
 }

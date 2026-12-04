@@ -65,7 +65,7 @@ menu. Settings are saved to `settings.ini`, button mapping to `controls.ini`.
 | Game | unlock all characters, free play, difficulty, damage, round timer, fights per game (1 player / versus), character change on continue / in versus, attract-mode music, event mode |
 | System | resume, the arcade operator menu, restart, quit |
 
-The Game page changes the arcade's own operator settings (stored in `eeprom.bin`) and takes effect at once.
+The System page's arcade rows change the arcade's own operator settings (stored in `eeprom.bin`) and takes effect at once.
 **Unlock all characters** (on by default) makes Preston Ajax, Clemence Keliber and Joe Fendi selectable
 from the start; the arcade released them 15, 29 and 43 days after the board was first switched on. Scroll
 past either end of the character strip to find them.
@@ -124,8 +124,9 @@ is named, and every button change is logged with the Xbox-layout bits and the ca
 XInput states through the same code (e.g. `1500:0020:6,1600:0010:6` = Back, then Start); SDL is not loaded then.
 
 **Keyboard:** P1 arrows, Z X C / A S D (buttons 1-6), 1 = start, 5 = coin. P2 I J K L, Q W E / R T Y,
-2 = start, 6 = coin. F2 = test button, F1 (held) = service DIP switch, Alt+Enter / F11 = full screen,
-F9 = high resolution on/off, Tab / Esc = menu (quit from the menu's System page).
+2 = start, 6 = coin. F2 = test button, F3 (held) = service DIP switch, Alt+Enter / F11 = full screen,
+F9 = high resolution on/off, Tab / Esc = menu (quit from the menu's System page). Save states: F5 save, F8 load,
+F6 / F7 slot, F4 undo the last load, F1 the save states page (all changeable in Controls).
 
 ### Scripted tests
 
@@ -154,7 +155,7 @@ The previous run's log is kept as `fgtlayer.old.log`.
 | `tests/switchtest.txt` | the test menu's SWITCH TEST screen |
 | `tests/buttons.txt` | each of the six buttons alone in a match |
 | `tests/hd_shots.txt` | run windowed: saves software and high-resolution (`*_hd.bmp`) pictures of the same frames |
-| `tests/ui_demo_inputs.txt` | with `FGT_UI_DEMO=screenshots/menu`: walks through every menu page and saves the screen |
+| `tests/ui_demo_inputs.txt` | with `FGT_UI_DEMO=screenshots/menu`: walks through every menu page and saves the screen. Add `FGT_UI_DEMO_MENU=<letters>` for one picture per page of the new menu: `b` borderless full screen, `s` the save state keys first (save, next slot, save, previous slot, load, undo: pictures of each notice, then the SAVES page with two pictures), `sl` instead loads slot 1 saved by an earlier `s` run (a load in a fresh run). `FGT_UI_DEMO_PICTURES=0-3`: the menu's pictures (game / fan / original / mixed). The pages are shot over a real fight when this file is the `--script`; that is how the README's pictures in `docs/images` were made (`FGT_UI_DEMO_MENU=bs FGT_UI_DEMO_PICTURES=1`). `FGT_UI_DEMO_ART=1`: every menu picture in the strip in turn (`art_NN_<name>`), for the framing contact sheet. `FGT_UI_DEMO_MOUSE=1`: the menu by mouse (a section in one click, pointing at a row, right click, the wheel, the Quit box) |
 | `tests/round_start.txt` | run windowed: every 3rd frame from select screen to round start, both renderers |
 | `tests/unlock_select.txt` | the character strip scrolls to the three time-release characters |
 | `tests/freeplay.txt` | turning free play on while the game runs: Start alone begins a game |
@@ -172,10 +173,10 @@ page gains HIT COLOR and REGULATION (overridden every frame). Scripts written fo
 Hang tests (windowed, with `--script tests/stress_fight.txt`; they change `settings.ini`, so keep a copy):
 
 - `FGT_STRESS=2400:300`: 300 random switches (F11, menu display mode, menu open/close, F9) during the fight.
-- `FGT_STRESS=2400:1 FGT_STRESS_SWEEP=1`: every option of the Display, Audio, Controls and Game pages, through the keyboard.
+- `FGT_STRESS=2400:1 FGT_STRESS_SWEEP=1`: every option of the Picture, Sound, Controls and System (arcade settings) pages, through the keyboard (the stress tests use Menu style: Quick).
 - `FGT_STRESS=2400:1 FGT_STRESS_COMBOS=1`: every display mode × graphics/quality × filter × shape, then minimise and
   restore and focus away and back in exclusive full screen (`FGT_STRESS_ALTTAB=1` for only the focus part).
-- `FGT_STRESS=2420:1 FGT_STRESS_KEYS=09,51,28,0D`: keys (hex virtual-key codes) one every 20 frames; this one opens
+- `FGT_STRESS=2420:1 FGT_STRESS_KEYS=09,45,45,45,26,26,26,26,0D`: keys (hex virtual-key codes) one every 20 frames; this one opens
   the operator menu from the System page.
 
 Soak test (headless, many at once, each in its own folder with `--rom <repo>/baserom`): arcade runs with player 1
@@ -183,6 +184,129 @@ mashing (`set free_play=1`, `set difficulty=1`, `set damage=8`, Start pressed ev
 `poke 8034D7C0=1` every 90 frames (the computer opponent's health, so every hit wins and the run reaches the
 boss and ending), and screenshots every 1,500-2,500 frames: two identical screenshots in a row mean the game
 stopped. This found the CloseTh slot leak (black screen after a few stages).
+
+Save states and rollback (used by online play, below). The whole emulated machine
+(RAM, VRAM, CPU/GTE registers, kernel threads and events, timers, DMA, the sound board) lives in two linker
+sections of its own, so it is saved and loaded with two `memcpy`s (`port/core/gamestate.h`: a file that includes
+it last puts its variables there; `GAMESTATE_END` / `GAMESTATE_BEGIN` keep host-only caches out). The game's threads run on coroutines with stacks of their own at fixed addresses
+(`port/core/coro.h`, `port/pc/coro_win32.c`: a few instructions switch stacks; Windows fibers were used before,
+but their registers cannot be saved). Saving runs on the program's own stack with every game thread parked
+(`coro_host_call`) and also copies the used part of each thread's stack (`coro_snapshot`), so a state can be
+put back from any frame boundary, wherever the threads are.
+
+The player's save states (`port/pc/savestates.c`) are files, `saves\slot1.rls` to `slot8.rls`: a header (the
+program's hash, the frame, the time, the thread stacks' addresses), a picture of the screen, the machine and the
+stacks. The undo of the last load is kept in memory. Because the stacks hold return addresses and pointers, a file
+loads only in the same build (the hash), the program is linked without address randomisation
+(`--disable-dynamicbase`, in CMakeLists.txt and Setup's link), and the stacks are allocated at a fixed address
+(`coro_relocate` moves the pointers if Windows put them elsewhere). Anything a game thread's stack points to must
+be the machine's own memory or the program's (code, its globals), never the heap: a pointer to start-up memory
+would mean something else in the next run (`ui_demo` copies its `getenv` string for that reason). Requests are
+done at the frame boundary (`savestates_point`, start of `plat_vblank`, and in the menu's pause loop).
+Menu side: `port/ui/menu.c` (SAVES page, the notices), `port/pc/menu_host.c` (the keys and controller pairs),
+`pad_map.c` `padmap_ss_filter` (what the game doesn't see while the hold button is down; covered by
+`pad_map_test`).
+
+- `FGT_SAVETEST=N,K[,R][,loop][,nodraw][,nohash]` (headless, with a script that reaches a fight, e.g.
+  `tests/moves.txt`): random controls for both players from frame N; save, play K frames, load, play them again
+  and compare RAM every frame and the whole machine at the end, R times (`loop`: each cycle starts where the last
+  ended). `nodraw` replays the way a rollback will: drawing is deferred and only what the game reads back is drawn
+  (`gpu_replay()` in `gpu.c`; the game copies ~30 pixels of each finished frame into a patch it reads back), then
+  2 normal frames finish it and the whole machine, VRAM included, must match. Prints timings, then the frame to
+  compare at: `FGT_HASH_AT=<frame> FGT_SAVETEST=N,K,0,plain` (same controls, never rewinds) must print the same
+  RAM and VRAM fingerprints. `pass` = 3000 of 3000 cycles identical.
+- `FGT_FRAME_CLOCK=1`: the arcade clock chip follows the frame counter instead of the PC's clock. Needed for any
+  replay to be identical (the game reads the clock during fights); online play will use it on both sides.
+- `FGT_NO_IDLESKIP=1`: switches off the sound CPU's idle-loop skip (`h8.c`), to check it changes nothing:
+  `--wav` and `FGT_RAM_DUMP` come out byte-identical with and without it.
+
+### Widescreen
+
+Picture shape **Widescreen** (`ASPECT_WIDE`; needs Enhanced graphics). The GTE's projected x is squeezed
+(`g_gte_wide_x`, 4.12 fixed point, 3072 = 16:9, `gte.c`), so the game sees, culls and draws a wider view inside
+its 4:3 screen; the high-resolution renderer (`gpu_hd_d3d11.c`) draws the frame into a target 4096 / wide_x
+times wider, which stretches it back out. All 13 stages fill 16:9, fighters and super-move effects included
+(widening only the GTE's polygons back, `HD_GTE`, tore the fighters, so everything is stretched).
+
+- **Which frames.** `gte_vblank` (each frame boundary, `hw.c`) squeezes the next frame only if the last one
+  projected at least `GTE_WIDE_MIN_POINTS` (300) points: 0 on the notice, logo, title, select, stage map and VS
+  screens, 4000-7600 in fights, round intros, PERFECT and continue. The squeeze is in the saved state
+  (`g_gte_wide_x`); the setting (`g_gte_wide_want`) is not. Each recorded frame keeps its squeeze
+  (`HdFrame.wide_x`, `gpu_hd_shown_wide_x`). Off (4096), the projection is exactly the arcade's.
+- **The flat display** (health bars, timer, names, ROUND / K.O. lettering: whole-screen clip, not from the GTE,
+  narrower than 3/4 of the screen) is squeezed back to its shape, into the middle 4:3 (Health bars: Arcade
+  position). With Screen edges (`gpu_hd_d3d11.c`, `hud_kinds` / `hud_zone` / `hud_off`), the top and bottom
+  strips (pieces in the top or bottom 60 lines, no taller than 24) reach the screen edges. Top (`HudMap` knots,
+  arcade x at 512 wide, 24/224/288/488): left of 24 moves out by the full side width, along the health bar the
+  move fades to 0, the middle stays, the right mirrors it. Bars and the backing (8 lines or less, or 128 wide or
+  more) are cut at the knots and stretched, so the strip stays one piece (a gap showed the grey backing behind
+  the timer); letters keep their shape and move with their inner edge. Bottom: the whole strip (names, emblems,
+  the super meters and their 1 / 2 / 3 stock boxes, and the non-GTE horizontal lines down there) is made bigger
+  by the widescreen factor in both directions, from the middle of the bottom edge, so it stays connected exactly
+  as the arcade draws it, keeps its shape, and is a third taller. The owner chose this on 2026-12-04 over
+  spreading the meter's cells (gaps) and over stretching the strip wider only (fat numbers). Only frames that show
+  the bar (its backing, a wide textured strip in the bottom 30 lines) do this; without it (the PERFECT and continue
+  bands) small lettering at the bottom is a caption and stays in the middle 4:3.
+  Anything big (ROUND 1, ARE YOU READY?, PERFECT) stays. Fills, lines and wide sprites (flashes, fades,
+  letterbox bands) are stretched with the scene.
+- **The arcade's uneven health bars** (`build`, in every Enhanced picture): player 2's starts 7 pixels after the
+  timer emblem where player 1's ends 4 before it, and at full health player 2's reaches the bracket at the screen
+  edge where player 1's stops 14 short. Player 2's bars (top strip, from x 288) start 3 pixels sooner, and player
+  1's (24-224) are spread to 10-224, so both sides look the same, full or draining.
+- **Showing it** (`video_d3d11.c`, `d3d11_present.h`): a wide frame fills a 16:9 area (`picture_rect` mode 3);
+  other frames go in its middle 4:3 (`picture_rect_43`), with black sides or a dark blurred copy of the picture
+  (Sides on 4:3 screens). Window sizes are 16:9 at the same heights. Without Enhanced graphics nothing is
+  squeezed, so it is 4:3 with those sides; a squeezed frame the renderer can't redraw is stretched whole.
+- **Save states** keep the picture's squeeze (`Header.pic_wide_x`); the SAVES page shows such pictures 16:9.
+- **Online**: the squeeze changes the game's draw lists in RAM (gameplay and the fighters are unchanged: a
+  9000-frame run differs only in a draw pointer in the fighter structs), so the host's choice goes in the
+  connection's Config and both games use it; the joiner's picture follows it. `netplay_test.py --wide` checks it.
+- `FGT_GTE_WIDE=3072`: as if the setting were on, also headless (tests). `FGT_GTE_COUNTS=1` logs the points
+  projected every second. `FGT_HD_DUMP=<frame>[:<count>]` writes the recorded primitives (`hd_dump_<frame>.txt`).
+- Tested 2026-12-04: all 13 stages (start of a fight and after moving both ways), a whole game (9000 frames:
+  fights, super moves, K.O., PERFECT, ROUND 2, continue, YOU LOSE, GAME OVER), both Health bars and both Sides
+  choices, Enhanced off, the menu and SAVES page, `netplay_test.py --wide` plain and at 60/20/5%.
+
+### Costumes
+
+`src/game/costumes.c` replaces the select screen's colour pick (`func_802AA43C`, `config/recomp_overrides.txt`):
+the attack button chooses every costume the game has, without the arcade's codes (Blair's four outfits,
+Exodus's twelve colours, Joe's human model from the PLAYER TEST screen). The file's header has the
+addresses, the button table (`D_8036B528`: LP MP HP LK MK HK = 0x80 0x10 0x08 0x40 0x20 0x02) and the
+mapping. It depends only on the buttons, so it keeps no state (save states, online play). Tested 2026-12-04:
+each of the six buttons on Blair (Uncensored on and off), Exodus (with and without Start) and Joe, and an
+ordinary fighter, in `build/colr2` (`gen.py`), with a fight picture of each.
+
+### Online play
+
+`port/pc/netplay.c` (rollback over a direct UDP link, ported from ReSho64's): `--netplay-host PORT
+[--netplay-delay N]` or `--netplay-join ADDRESS[:PORT]`; the menu's Online page restarts the program with these
+(`menu_host_relaunch`). The host sends its EEPROM, uncensored / unlock-all, widescreen and clock (the arcade clock then
+follows the frame counter on both sides); the exe and the ROM files must hash the same. Controls are a 16-bit word
+per player and frame (cabinet bits, 0x0100 = coin), latched at each frame boundary (`netplay_vblank`, first thing
+in `plat_vblank`), read by the I/O board through `plat_read_inputs`. The boundary's work runs on the program's own stack
+(`coro_host_call`), saves a state (memory and thread stacks) into a 24-state ring, and on a wrong guess puts back
+the newest state not later than it; the game then goes on from that state's boundary. Replayed frames defer
+drawing (`gpu_replay`) except the last two (the picture shown next was drawn two frames before), throw away their
+sound, and save one state. The high-resolution renderer's sharper-vertex cache (`gte.c`) is not in the state;
+while online, its changes are journaled and a rollback undoes them (`gte_precise_rewind`), so both players' sharp
+pictures stay identical. Main RAM fingerprints of settled frames are compared every 60 frames; a mismatch ends the
+session with a message. The log's `netplay:` lines give the session's numbers.
+
+- `python tools/netplay_test.py [--frames N] [--delay D] [--sim "ms,jitter,loss%"] [--sim2 ...] [--fast] [--wide]`: two
+  headless copies linked on this PC plus an ordinary run given both players' controls delayed; all three must end
+  with the same RAM fingerprint and every memory check must match. Each run has a folder under `build/nettest`.
+  Passed (2026-12-03, four at once): no lag fast; 60/40/8%; 90/30/5% delay 3; 120/40/10% vs 20/5/0% fast;
+  6000 frames each, the ordinary run's fingerprint the same as before the coroutine change; at ~200 ms ping the
+  deepest rollback was 12 frames, the longest ~35-42 ms. Two windowed copies (60/30/5%, ~160 ms ping): all 58
+  captured pictures identical between the two, both the screen and the high-resolution redraw. The menu's host,
+  type-address, join, leave and cancel paths were driven in two windows.
+- `FGT_NET_SIM=delay_ms,jitter_ms,loss%`: a bad connection on what this copy sends. `FGT_NET_PACE=0`: headless
+  copies run as fast as they can (default 60 frames a second). `FGT_NET_TEST=0/1`: this copy presses random but
+  repeatable controls (host / joiner); `FGT_NET_SOLO=<delay>`: an ordinary run presses both, delayed.
+  `FGT_CLOCK=<seconds since 1970>`: a fixed clock following the frames (the test gives it to all three runs).
+  `FGT_LOBBY_SHOT=<file.bmp>` saves the hosting / joining screen.
+- **Not tested between two real PCs or over the internet** (only on one PC with simulated connections).
 
 The game has a hang watchdog (`port/pc/watchdog.c`): if no frame reaches the screen for 3 seconds it writes the
 state and where the main thread is (`fgtlayer.exe+offset` and return addresses) to `fgtlayer.log`. Resolve the

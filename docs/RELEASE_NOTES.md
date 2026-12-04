@@ -1,5 +1,14 @@
 # ReLayer release notes
 
+## 0.1.9
+
+- **A new look for the menu: Tabs**, now the default. The sections are tabs across the top (LB / RB or Q / E,
+  or click them with Menu mouse on), the settings sit in a panel on the right with the menu's picture faded
+  behind them, and the screen filter's preview card is twice the size. Existing installs switch to Tabs once;
+  the earlier layouts are still in System > Menu style (Two steps, Quick).
+- On 4:3 screens, a save slot from another version said "Other version" past the edge of its card; it now
+  fits, on two lines.
+
 ## 0.1.8
 
 - On the save states page, **X** (F5) now saves into a slot straight away, even if it already has a save

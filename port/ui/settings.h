@@ -29,7 +29,8 @@ typedef struct {
     int save_slot;        /* 1-8: the slot quick save and quick load use */
     int bg_sound;         /* 1 = the sound carries on while another window is in front, 0 = quiet then */
     int bg_pause;         /* 1 = the game stands still while another window is in front (not online, not in tests) */
-    int menu_style;       /* the pause menu: 0 two steps (choose a section, A to go in, B back), 1 quick (LB / RB, rows at once) */
+    int menu_style;       /* the pause menu: 0 two steps (choose a section, A to go in, B back), 1 quick (LB / RB, rows at once),
+                          * 2 tabs (as quick, with the sections as tabs across the top; the default) */
     int menu_mouse;       /* 1 = the pointer shows over the open pause menu and works it */
     char audio_device[160];    /* Sound output: the device's name as Windows shows it, "" = Automatic (sound_output) */
     char online_address[64];   /* online play: the host's address, as typed on the Online page */

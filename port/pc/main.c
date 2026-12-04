@@ -862,12 +862,78 @@ static void demo_shot(const char *prefix, const char *name) {
     d3d_request_backbuffer_save(p);
     demo_frames(1);
 }
+/* Menu style Tabs, one picture per section: the preview card (Sharp, CRT curved), every section in turn with the
+ * Quit box, the System page's last rows and the save states page with the keyboard's hints, a tab under the mouse
+ * and clicked, then Peek. */
+static void demo_tabs(const char *prefix, const Settings *saved) {
+    g_settings.menu_style = 2;
+    ui_menu_set_page(UI_PAGE_PICTURE);
+    ui_menu_toggle(UI_DEV_PAD);
+    demo_frames(45);
+    demo_shot(prefix, "tabs_picture");
+    ui_menu_test_row("Screen filter");              /* the preview card, bigger on the left */
+    demo_frames(40);
+    demo_shot(prefix, "tabs_filter");
+    for (int i = 0; i < 4; i++) ui_key(UI_RIGHT, UI_DEV_PAD);   /* Sharp -> CRT (curved) */
+    demo_frames(30);
+    demo_shot(prefix, "tabs_filter_crt");
+    static const char *const pages[] = {"tabs_sound", "tabs_controls", "tabs_system", "tabs_online", "tabs_quit"};
+    for (int k = 0; k < 5; k++) {
+        ui_key(UI_NEXT_TAB, UI_DEV_PAD);
+        demo_frames(30);
+        demo_shot(prefix, pages[k]);
+        if (k == 2) {                               /* System's last rows (Menu style, Menu mouse), keyboard hints */
+            for (int i = 0; i < 15; i++) ui_key(UI_DOWN, UI_DEV_KEYBOARD);
+            demo_frames(20);
+            demo_shot(prefix, "tabs_system_end_keys");
+            for (int i = 0; i < 15; i++) ui_key(UI_UP, UI_DEV_PAD);
+        }
+        if (k == 4) {                               /* QUIT: its box */
+            ui_key(UI_OK, UI_DEV_PAD);
+            demo_frames(30);
+            demo_shot(prefix, "tabs_quitbox");
+            ui_key(UI_BACK, UI_DEV_PAD);
+            demo_frames(10);
+        }
+    }
+    ui_key(UI_NEXT_TAB, UI_DEV_PAD);               /* (round to RESUME) */
+    demo_frames(30);
+    demo_shot(prefix, "tabs_resume");
+    ui_key(UI_NEXT_TAB, UI_DEV_PAD);
+    demo_frames(30);
+    demo_shot(prefix, "tabs_saves");
+    ui_key(UI_DOWN, UI_DEV_KEYBOARD);               /* keyboard hints (Q / E at the band's ends) */
+    demo_frames(20);
+    demo_shot(prefix, "tabs_saves_keys");
+    ui_key(UI_UP, UI_DEV_PAD);
+    g_settings.menu_mouse = 1;                      /* the mouse over a tab, then a click on it */
+    ui_mouse(UI_MOUSE_MOVE, 900, 150);
+    demo_frames(10);
+    demo_shot(prefix, "tabs_mouse_hover");
+    ui_mouse(UI_MOUSE_LEFT, 900, 150);
+    demo_frames(30);
+    demo_shot(prefix, "tabs_mouse_click");
+    ui_mouse(UI_MOUSE_MOVE, -1, -1);
+    g_settings.menu_mouse = saved->menu_mouse;
+    ui_key(UI_PREV_TAB, UI_DEV_PAD);                /* Picture, Screen filter (CRT curved): Peek */
+    ui_menu_test_row("Screen filter");
+    demo_frames(30);
+    ui_menu_test_peek();
+    demo_frames(30);
+    demo_shot(prefix, "tabs_peek");
+    g_settings = *saved;
+    settings_save(&g_settings, "settings.ini");
+    rt_log("ui demo done");
+    exit(0);
+}
 static void ui_demo(const char *prefix_env) {
     /* (in the program's own memory, at the same address in every run: this stack can be loaded by a later run,
      * and getenv's string is somewhere else then) */
     static char prefix[200];
     snprintf(prefix, sizeof prefix, "%s", prefix_env);
     Settings saved = g_settings;
+    if (!getenv("FGT_UI_DEMO_AS_SET"))            /* (the walkthroughs below are written for Two steps; FGT_UI_DEMO_TABS */
+        g_settings.menu_style = 0;                 /* sets Tabs; FGT_UI_DEMO_AS_SET keeps the style settings.ini gave) */
     if (getenv("FGT_UI_DEMO_BORDERLESS")) {        /* the menu's own way of switching to borderless */
         ui_menu_toggle(UI_DEV_PAD);
         demo_frames(30);
@@ -924,6 +990,11 @@ static void ui_demo(const char *prefix_env) {
         rt_log("ui demo done");
         exit(0);
     }
+    if (getenv("FGT_UI_DEMO_TABS")) {              /* Menu style: Tabs, one picture per section (b: borderless) */
+        if (getenv("FGT_UI_DEMO_TABS")[0] == 'b') { video_apply_display(DISPLAY_BORDERLESS, saved.window_size, 0); demo_frames(90); }
+        if (getenv("FGT_UI_DEMO_PICTURES")) g_settings.menu_pictures = atoi(getenv("FGT_UI_DEMO_PICTURES"));
+        demo_tabs(prefix, &saved);
+    }
     if (getenv("FGT_UI_DEMO_MENU")) {              /* just the menu open over the game: one picture per page */
         /* FGT_UI_DEMO_MENU: b = borderless full screen; s = the save state keys first (F5, F6, F8, F4); sl = load slot 1
          * saved by an earlier s run instead (a fresh-run load). FGT_UI_DEMO_PICTURES=0-3: the menu's pictures. */
@@ -951,6 +1022,7 @@ static void ui_demo(const char *prefix_env) {
             }
             demo_frames_ss = 0;
         }
+        if (strchr(getenv("FGT_UI_DEMO_MENU"), 't')) demo_tabs(prefix, &saved);   /* 't': the pages in Tabs instead */
         /* the two-step menu: it opens on the list of sections (Picture's page dimmed), A goes in, B comes back */
         ui_menu_set_page(UI_PAGE_PICTURE);
         ui_menu_toggle(UI_DEV_PAD);

@@ -247,10 +247,11 @@ THE MENU
 --------
 Controller: press Back and Start together (on Xbox Series / One pads: View + Menu; Saturn pad: L + Start).
 Keyboard: Tab or Esc. The game pauses while the menu is open.
-Up and down choose a section on the left (its page shows dimmed); A goes in, B comes back out. B on the
-section list, or Start from anywhere, goes back to the game. LB / RB jump between sections.
-  Keyboard: arrows, Enter to go in, Esc to come back, Q / E for sections, Tab back to the game.
-  Mouse: turn on System > Menu mouse, then point, click, right click to go back, the wheel to move.
+The sections are tabs across the top: LB / RB change the tab, up and down choose a setting, left and
+right change it, A opens or does it. B or Start goes back to the game.
+  Keyboard: Q / E change the tab, the arrows choose and change, Enter, Esc or Tab back to the game.
+  Mouse: turn on System > Menu mouse, then click a tab, point and click, right click goes back to the game.
+  System > Menu style also offers Two steps (sections down the left, A to go in, B back out) and Quick.
   Peek: hold Y (P, or the middle mouse button) to see the paused game full size; let go to come back.
 Sections:
   Resume       back to the fight
@@ -263,7 +264,7 @@ Sections:
   Controls     remap any button, stick dead zone, the save state buttons, restore defaults
   System       unlock all characters, uncensored, free play, difficulty, damage, round timer, rounds,
                the arcade's other settings and its operator menu; pause in the background (off by
-               default), menu style (two steps or quick), menu mouse
+               default), menu style (tabs, two steps or quick), menu mouse
   Online       experimental: two players over the internet or a home network, with rollback
   Quit         back to the game, restart the game, or quit to the desktop
 Settings are saved in settings.ini, controller buttons in controls.ini, save states in the saves folder

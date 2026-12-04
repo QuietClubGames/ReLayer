@@ -9,6 +9,7 @@ void settings_defaults(Settings *s) {
     memset(s, 0, sizeof *s);
     s->window_size = 1;            /* 960x720 */
     s->enhanced = 1;
+    s->menu_style = 2;             /* Tabs */
     s->perspective = 1;
     s->volume = 100;
     s->unlock_all = 1;
@@ -48,7 +49,9 @@ static const struct { const char *key; size_t ofs; int lo, hi; } k_fields[] = {
     {"save_slot", offsetof(Settings, save_slot), 1, 8},
     {"sound_in_background", offsetof(Settings, bg_sound), 0, 1},
     {"pause_in_background", offsetof(Settings, bg_pause), 0, 1},
-    {"menu_style", offsetof(Settings, menu_style), 0, 1},
+    /* (renamed from menu_style when Tabs became the default: an older 0 or 1 is ignored once, so every install
+     * starts on Tabs; Two steps and Quick can still be chosen) */
+    {"pause_menu_style", offsetof(Settings, menu_style), 0, 2},
     {"menu_mouse", offsetof(Settings, menu_mouse), 0, 1},
 };
 

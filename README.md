@@ -33,7 +33,7 @@ An unofficial PC port of Arika's 1998 arcade fighter.
 | **Uncensored** | The original Japanese version, unlocked from the ROM you already have: real blades for Sessyu and Janis, red hit sparks, Blair's original costume and the rest of what the World version toned down. Switch it off for the World version. |
 | **Every costume** | All of Blair's four outfits, Exodus's twelve colours and Joe's hidden human form, picked with the attack buttons on the select screen, no codes. See [Controls](#controls). |
 | **Arcade settings** | Difficulty, damage, round timer, rounds and free play, all from an in-game menu, plus an option to unlock the three time-release characters from the start. |
-| **A menu for everything** | Pause any time for every setting, in two steps (choose a section, then go in), by controller, keyboard or mouse. A card previews the screen filter, and holding Y (**Peek**) shows the paused game full size. Behind it, the game's own fighters or fan art of Blair Dame by [evatge1984](https://www.deviantart.com/evatge1984). See [The menu](#the-menu). |
+| **A menu for everything** | Pause any time for every setting, with the sections as tabs across the top, by controller, keyboard or mouse. A card previews the screen filter, and holding Y (**Peek**) shows the paused game full size. Behind it, the game's own fighters or fan art of Blair Dame by [evatge1984](https://www.deviantart.com/evatge1984). See [The menu](#the-menu). |
 | **Save states** | Eight slots, each with a picture of its moment. Quick save and load from the keyboard or a controller, and undo a load you didn't mean. See [Save states](#save-states). |
 | **Online versus (experimental)** | Two players over the internet or a home network, with rollback. See [Playing online](#playing-online-experimental). |
 | **Native** | Not an emulator: the arcade code is recompiled into a Windows program. |
@@ -55,47 +55,50 @@ To uninstall: **Windows Settings → Apps → ReLayer (Fighting Layer PC port) �
 
 ## The menu
 
-<img src="docs/images/menu.png" alt="The pause menu over a fight, choosing a section" width="820">
+<img src="docs/images/menu.png" alt="The pause menu over a fight, on the Picture tab" width="820">
 
 Press **Back + Start** together on a controller (View + Menu on newer Xbox pads; **L + Start** on a Saturn
 pad), or **Tab** / **Esc** on the keyboard. The game pauses while the menu is open.
 
-The menu works in two steps. Up and down choose a section on the left, with its page shown dimmed on the
-right; **A** goes into the page and **B** comes back out. B on the section list, or Start from anywhere,
-goes back to the game. LB / RB jump straight to the next section. (System, **Menu style: Quick** brings back
-the old one-step way, where the page is worked straight away.)
+The sections are tabs across the top. **LB / RB** (**Q / E** on the keyboard) move to the next or previous
+tab, and the settings are worked straight away: up and down choose a setting, left and right change it, and
+**A** (Enter) opens or does the chosen one. **B** (Esc) goes back to the game. With **Menu mouse** on, click a
+tab to go to it.
 
 <img src="docs/images/hints_controller.png" alt="The menu's button hints on a controller" width="560"><br>
 <img src="docs/images/hints_keyboard.png" alt="The menu's key hints on the keyboard" width="560">
 
 | | Controller | Keyboard | Mouse (System, Menu mouse) |
 |---|---|---|---|
-| Move | D-pad or stick | Arrow keys | Point, or the wheel |
-| Go in / choose | A | Enter | Left click |
-| Back | B | Esc | Right click |
-| Next / previous section | LB / RB | Q / E | Click the section |
-| Back to the game | Start | Tab | |
+| Next / previous tab | RB / LB | E / Q | Click the tab |
+| Choose a setting | D-pad or stick up / down | Arrow keys up / down | Point, or the wheel |
+| Change it | D-pad or stick left / right | Arrow keys left / right | Click its arrows or slider |
+| Open / do it | A | Enter | Left click |
+| Back to the game | B or Start | Esc or Tab | Right click |
 | Peek | Hold Y | Hold P | Hold the middle button |
+
+The older layouts are still there: **System → Menu style** offers **Two steps** (the sections down the left:
+choose one, A to go in, B to come back out) and **Quick** (the same list, worked straight away).
 
 **Peek.** Hold Y and the menu fades away to show the paused game at full size, with your current settings
 (the screen filter, widescreen and the rest); let go and the menu is back as it was. Handy for trying out
 the Picture settings.
 
-<img src="docs/images/menu_picture.png" alt="The Picture page" width="410"> <img src="docs/images/menu_filter_card.png" alt="The Screen filter row with its preview card showing CRT (curved)" width="410">
-<img src="docs/images/menu_peek.png" alt="Peek: the paused game through the CRT (curved) filter, with the Peek tag at the top" width="410"> <img src="docs/images/menu_quit.png" alt="The Quit box" width="410">
+<img src="docs/images/menu_filter_card.png" alt="The Screen filter row, with the big preview card on the left showing CRT (curved)" width="410"> <img src="docs/images/menu_peek.png" alt="Peek: the paused game through the CRT (curved) filter, with the Peek tag at the top" width="410">
+<img src="docs/images/menu_controls.png" alt="The Controls tab" width="410"> <img src="docs/images/menu_quit.png" alt="The Quit box" width="410">
 
-| Section | What's there |
+| Tab | What's there |
 |---|---|
 | **Resume** | Back to the fight |
 | **Save states** | The eight save slots: load, save, delete (see [Save states](#save-states)) |
-| **Picture** | Window / borderless / exclusive full screen, window size, monitor, picture shape (4:3, stretched, pixel-perfect or **widescreen**, with where the health bars go and what fills the sides of 4:3 screens), enhanced or original graphics, quality, screen filter (sharp, smooth, scanlines, CRT, CRT curved: a card beside the row shows the paused game through it), frame-rate counter, and the menu's own pictures (the game's fighters, fan art of Blair Dame by [evatge1984](https://www.deviantart.com/evatge1984), the original menu picture, or all of them) |
+| **Picture** | Window / borderless / exclusive full screen, window size, monitor, picture shape (4:3, stretched, pixel-perfect or **widescreen**, with where the health bars go and what fills the sides of 4:3 screens), enhanced or original graphics, quality, screen filter (sharp, smooth, scanlines, CRT, CRT curved: a big card on the left shows the paused game through it), frame-rate counter, and the menu's own pictures (the game's fighters, fan art of Blair Dame by [evatge1984](https://www.deviantart.com/evatge1984), the original menu picture, or all of them) |
 | **Sound** | Volume, mute, **sound in the background** (on: the game keeps playing its sound while another window is in front), and **sound output** (Automatic, or any of your PC's sound devices by name) |
 | **Controls** | Remap any button, stick dead zone, the save state buttons, restore defaults |
-| **System** | Unlock all characters, uncensored, free play, difficulty, damage, round timer, rounds and the arcade's other settings; the arcade's operator menu; **pause in the background** (off by default: on, the game stands still while another window is in front); **menu style** (two steps or quick) and **menu mouse** |
+| **System** | Unlock all characters, uncensored, free play, difficulty, damage, round timer, rounds and the arcade's other settings; the arcade's operator menu; **pause in the background** (off by default: on, the game stands still while another window is in front); **menu style** (Tabs, Two steps or Quick) and **menu mouse** |
 | **Online** | Experimental. Host a game, join one by address, input delay, this PC's address, leave |
 | **Quit** | A box: back to the game, restart the game, or quit to the desktop |
 
-<img src="docs/images/menu_sound.png" alt="The Sound page" width="410"> <img src="docs/images/menu_system.png" alt="The System page's last rows: pause in the background, menu style, menu mouse" width="410">
+<img src="docs/images/menu_sound.png" alt="The Sound tab" width="410"> <img src="docs/images/menu_system.png" alt="The System tab's last rows: pause in the background, menu style, menu mouse" width="410">
 
 ## Save states
 

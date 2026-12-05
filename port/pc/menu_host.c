@@ -19,6 +19,7 @@
 #include <shellapi.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 extern int g_hd_enabled, g_hd_scale_override, g_hd_affine, g_hd_scale_cap;
@@ -32,6 +33,7 @@ int g_test_pulse;              /* frames left of a simulated operator test-butto
 
 static int g_capture = -1;
 static float g_capture_t;
+static int g_cap_block;        /* the Enter / Space that opened a key's box, while it's still down (its repeats) */
 
 /* ---------------------------------------------------------------- settings */
 static int g_applied_display = -1, g_applied_size = -1, g_applied_monitor = -1, g_applied_quality = -1, g_applied_wide = -1;
@@ -82,13 +84,55 @@ static void apply(int save) {
 static void host_settings_changed(void) { apply(1); }
 
 static const char *host_controller_name(int i) { return pad_player_name(i); }
-static const char *host_binding_name(int action) { return padmap_display_name(pad_map()->src[action][0]); }
-static void host_start_capture(int action) { g_capture = action; g_capture_t = 0; }
+/* a key's name on screen: the layout's own character for the punctuation keys */
+static const char *key_label(int vk) {
+    static const struct { int vk; const char *s; } names[] = {
+        {VK_LSHIFT, "L Shift"}, {VK_RSHIFT, "R Shift"}, {VK_LCONTROL, "L Ctrl"}, {VK_RCONTROL, "R Ctrl"},
+        {VK_LMENU, "L Alt"}, {VK_RMENU, "R Alt"}, {VK_CAPITAL, "Caps Lock"}, {VK_PRIOR, "Page Up"}, {VK_NEXT, "Page Down"},
+    };
+    static char b[4][8];
+    static int k;
+    if (vk <= 0) return "";
+    for (unsigned i = 0; i < sizeof names / sizeof names[0]; i++) if (names[i].vk == vk) return names[i].s;
+    if ((vk >= 0xBA && vk <= 0xC0) || (vk >= 0xDB && vk <= 0xE2)) {
+        const UINT c = MapVirtualKeyW((UINT)vk, MAPVK_VK_TO_CHAR) & 0x7FFF;
+        if (c > 32 && c < 127) { k = (k + 1) & 3; snprintf(b[k], sizeof b[k], "%c", (char)c); return b[k]; }
+    }
+    return padmap_key_name(vk);
+}
+static const char *host_binding_name(int action) {
+    if (action >= UI_BIND_KEY) {
+        const int pl = (action - UI_BIND_KEY) / 16, k = (action - UI_BIND_KEY) % 16;
+        return pl < 2 && k < KB_COUNT ? key_label(pad_map()->key[pl][k]) : "";
+    }
+    return padmap_display_name(pad_map()->src[action][0]);
+}
+static void host_start_capture(int action) {
+    g_capture = action;
+    g_capture_t = 0;
+    /* the key that opened the box (Enter, Space, or a player's Button 1 with Game buttons in the menu) isn't taken
+     * from its repeats while it's still down */
+    const int open_keys[4] = {VK_RETURN, VK_SPACE, pad_map()->key[0][KB_B1], pad_map()->key[1][KB_B1]};
+    g_cap_block = 0;
+    for (int i = 0; i < 4 && !g_cap_block; i++) if (open_keys[i] && video_key(open_keys[i])) g_cap_block = open_keys[i];
+}
 static int host_capturing(void) { return g_capture; }
-static void host_reset_bindings(void) {
-    float dz = pad_map()->stick_deadzone;
-    padmap_defaults(pad_map());
-    pad_map()->stick_deadzone = dz;
+static void host_reset_bindings(void) {      /* the controller's buttons and the save state buttons (not the keyboard's) */
+    PadMap *m = pad_map();
+    float dz = m->stick_deadzone;
+    int keys[2][KB_COUNT];
+    memcpy(keys, m->key, sizeof keys);
+    padmap_defaults(m);
+    m->stick_deadzone = dz;
+    memcpy(m->key, keys, sizeof keys);
+    pad_save_map();
+}
+static void host_reset_keys(int player) {
+    PadMap *m = pad_map();
+    padmap_key_defaults(m, player);
+    for (int k = 0; k < KB_COUNT; k++)          /* (a default key the other player has goes back to theirs too) */
+        for (int j = 0; j < KB_COUNT; j++)
+            if (m->key[!player][j] == m->key[player][k]) { padmap_key_defaults(m, !player); j = KB_COUNT; k = KB_COUNT; }
     pad_save_map();
 }
 static int host_get_deadzone(void) { return (int)lroundf(pad_map()->stick_deadzone * 100); }
@@ -278,6 +322,7 @@ static const UiHost k_host = {
     host_slots_allowed, host_slot_state, host_slot_when, host_slot_selected, host_slot_select, host_slot_save,
     host_slot_load, host_slot_delete, host_ss_text, host_ss_hold, host_set_ss_hold,
     audio_device_count, audio_device_name,
+    host_reset_keys,
 };
 
 void menu_host_init(void) {
@@ -357,9 +402,34 @@ static void auto_quality(void) {
     }
 }
 
+/* the keys that keep their own job in the menu, even when a player's game key (Game buttons in the menu) */
+static int menu_key(int vk) {
+    switch (vk) {
+    case VK_UP: case VK_DOWN: case VK_LEFT: case VK_RIGHT: case VK_RETURN: case VK_SPACE: case VK_ESCAPE: case VK_BACK:
+    case VK_TAB: case 'Q': case 'E': case VK_PRIOR: case VK_NEXT: case VK_F5: case VK_DELETE: case 'P': return 1;
+    }
+    return 0;
+}
+
 static void keyboard(void) {
     int vk;
+    if (g_cap_block && !video_key(g_cap_block)) g_cap_block = 0;
     while ((vk = video_pop_key()) != 0) {
+        if (g_capture >= UI_BIND_KEY) {               /* a keyboard control's box: the next key becomes it, Esc cancels */
+            if (vk == g_cap_block) continue;
+            if (vk == VK_ESCAPE) { g_capture = -1; ui_toast("Cancelled"); continue; }
+            if (vk == VK_F11) { toggle_fullscreen(); continue; }
+            int v = vk;                               /* Shift, Ctrl, Alt: the left or the right one */
+            if (v == VK_SHIFT) v = GetAsyncKeyState(VK_RSHIFT) & 0x8000 ? VK_RSHIFT : VK_LSHIFT;
+            if (v == VK_CONTROL) v = GetAsyncKeyState(VK_RCONTROL) & 0x8000 ? VK_RCONTROL : VK_LCONTROL;
+            if (v == VK_MENU) v = GetAsyncKeyState(VK_RMENU) & 0x8000 ? VK_RMENU : VK_LMENU;
+            const int pl = (g_capture - UI_BIND_KEY) / 16, k = (g_capture - UI_BIND_KEY) % 16;
+            if (padmap_key_reserved(v)) { ui_toast("That key is kept for the menu and the PC"); continue; }
+            if (!padmap_set_key(pad_map(), pl, k, v)) { ui_toast("That key is a save state key"); continue; }
+            pad_save_map();
+            g_capture = -1;
+            continue;
+        }
         if (vk == VK_F11) { toggle_fullscreen(); continue; }
         if (vk == VK_F9) {
             g_settings.enhanced = !g_settings.enhanced;
@@ -379,6 +449,7 @@ static void keyboard(void) {
             int menu_key = vk == VK_RETURN || vk == VK_SPACE || vk == VK_TAB || vk == VK_BACK || vk == VK_UP ||
                            vk == VK_DOWN || vk == VK_LEFT || vk == VK_RIGHT || vk == VK_F9 || vk == VK_F11 || vk == VK_F2;
             if (menu_key) { ui_toast("That key is kept for the menu and the game"); continue; }
+            if (padmap_is_game_key(pad_map(), vk)) { ui_toast("That key is a game key (Show: Keyboard)"); continue; }
             padmap_set_ss_key(pad_map(), g_capture - UI_BIND_SS, vk);
             pad_save_map();
             g_capture = -1;
@@ -423,6 +494,70 @@ static void keyboard(void) {
     }
 }
 
+/* Game buttons in the menu (System; for arcade cabinets; the same design as ReFury and the other recomps): Button 1
+ * chooses, Button 2 goes back, Buttons 3 and 4 the previous / next tab, the directions move, Start goes back to
+ * the game. Buttons 5 and 6 do nothing in the menu. */
+static const int k_game_ui[6] = {UI_OK, UI_BACK, UI_PREV_TAB, UI_NEXT_TAB, -1, -1};
+
+/* the controller buttons of game button t (0-5) for the menu: only those the menu doesn't use already (not A B X Y
+ * LB RB Start Back or the D-pad, which keep their own jobs), for arcade sticks whose buttons sit elsewhere (LT, RT,
+ * the stick clicks); none unless Game buttons in the menu is on */
+static uint32_t game_sources(int t) {
+    if (!g_settings.menu_game_buttons || k_game_ui[t] < 0) return 0;
+    const uint32_t menu_own = (1u << SRC_A) | (1u << SRC_B) | (1u << SRC_X) | (1u << SRC_Y) | (1u << SRC_LB) |
+                              (1u << SRC_RB) | (1u << SRC_START) | (1u << SRC_BACK) | (1u << SRC_DUP) |
+                              (1u << SRC_DDOWN) | (1u << SRC_DLEFT) | (1u << SRC_DRIGHT);
+    const PadMap *m = pad_map();
+    return padmap_input_sources(m, MAP_B1 + t) &
+           ~(menu_own | padmap_input_sources(m, MAP_START) | padmap_input_sources(m, MAP_COIN));
+}
+
+/* The players' keyboard game keys in the menu (Game buttons in the menu), as game_sources for the controller. A
+ * key with a job of its own in the menu (menu_key: the arrows, Enter, Esc, Q / E...) keeps that job instead. */
+static void game_keys(float dt) {
+    static uint8_t before[2][KB_COUNT];
+    static int prev_dir;
+    static float dir_t;
+    const PadMap *m = pad_map();
+    const int on = g_settings.menu_game_buttons && video_focused() && g_capture < 0 && !ui_text_editing();
+    uint8_t now[2][KB_COUNT];      /* (followed even while off, so a key still down after a box closes isn't a press) */
+    for (int pl = 0; pl < 2; pl++)
+        for (int k = 0; k < KB_COUNT; k++) now[pl][k] = m->key[pl][k] && video_key(m->key[pl][k]);
+    if (on && ui_menu_visible() && ui_menu_wants_pause()) {
+        int dir = 0;
+        for (int pl = 0; pl < 2; pl++) {
+            for (int t = 0; t < 6; t++) {
+                const int k = KB_B1 + t;
+                if (k_game_ui[t] >= 0 && now[pl][k] && !before[pl][k] && !menu_key(m->key[pl][k])) ui_key(k_game_ui[t], UI_DEV_KEYBOARD);
+            }
+            if (now[pl][KB_START] && !before[pl][KB_START] && !menu_key(m->key[pl][KB_START]))
+                ui_key(UI_CLOSE, UI_DEV_KEYBOARD);
+            for (int d = 0; d < 4; d++) if (now[pl][KB_UP + d] && !menu_key(m->key[pl][KB_UP + d])) dir |= 1 << d;
+        }
+        int fire = 0;                                 /* (with key repeat, as the controller's directions) */
+        if (dir != prev_dir) { fire = dir != 0; dir_t = 0.38f; }
+        else if (dir) { dir_t -= dt; if (dir_t <= 0) { fire = 1; dir_t = 0.085f; } }
+        if (fire) {
+            if (dir & 1) ui_key(UI_UP, UI_DEV_KEYBOARD);
+            else if (dir & 2) ui_key(UI_DOWN, UI_DEV_KEYBOARD);
+            else if (dir & 4) ui_key(UI_LEFT, UI_DEV_KEYBOARD);
+            else if (dir & 8) ui_key(UI_RIGHT, UI_DEV_KEYBOARD);
+        }
+        prev_dir = dir;
+    } else {
+        prev_dir = 0;
+    }
+    memcpy(before, now, sizeof before);
+}
+
+/* any player's game key held (the menu has just closed: menu_host_input_blocked) */
+static int game_key_held(void) {
+    const PadMap *m = pad_map();
+    for (int pl = 0; pl < 2; pl++)
+        for (int k = 0; k < KB_COUNT; k++) if (m->key[pl][k] && video_key(m->key[pl][k])) return 1;
+    return 0;
+}
+
 static void controller(float dt) {
     uint32_t held = pad_held_all();
     uint32_t pressed = held & ~g_prev_held;
@@ -438,6 +573,14 @@ static void controller(float dt) {
             ui_toast(b);
             g_prev_connected[i] = c;
         }
+    }
+
+    /* a keyboard control's box listens to the keyboard; B on a controller cancels it */
+    if (g_capture >= UI_BIND_KEY) {
+        g_capture_t += dt;
+        if ((pressed & (1u << SRC_B)) || g_capture_t > 10.0f) { g_capture = -1; ui_toast("Cancelled"); g_combo_latched = 1; }
+        g_prev_held = held;
+        return;
     }
 
     /* remapping a save state button: a button on its own (pressed and let go), or held while another is pressed */
@@ -529,12 +672,15 @@ static void controller(float dt) {
     if (!(held & (coin_bit | start_bit))) g_combo_latched = 0;
 
     if (ui_menu_visible() && ui_menu_wants_pause() && !g_combo_latched) {
-        if (pressed & (1u << SRC_A)) ui_key(UI_OK, UI_DEV_PAD);
-        if (pressed & (1u << SRC_B)) ui_key(UI_BACK, UI_DEV_PAD);
-        if (pressed & (1u << SRC_LB)) ui_key(UI_PREV_TAB, UI_DEV_PAD);
-        if (pressed & (1u << SRC_RB)) ui_key(UI_NEXT_TAB, UI_DEV_PAD);
-        if (pressed & (1u << SRC_X)) ui_key(UI_X, UI_DEV_PAD);
-        if (pressed & (1u << SRC_Y)) ui_key(UI_Y, UI_DEV_PAD);
+        /* Game buttons in the menu: a game button on a controller button the menu doesn't use (game_sources) */
+        for (int t = 0; t < 6; t++) if (pressed & game_sources(t)) ui_key(k_game_ui[t], UI_DEV_PAD);
+        const uint32_t own = pressed;
+        if (own & (1u << SRC_A)) ui_key(UI_OK, UI_DEV_PAD);
+        if (own & (1u << SRC_B)) ui_key(UI_BACK, UI_DEV_PAD);
+        if (own & (1u << SRC_LB)) ui_key(UI_PREV_TAB, UI_DEV_PAD);
+        if (own & (1u << SRC_RB)) ui_key(UI_NEXT_TAB, UI_DEV_PAD);
+        if (own & (1u << SRC_X)) ui_key(UI_X, UI_DEV_PAD);
+        if (own & (1u << SRC_Y)) ui_key(UI_Y, UI_DEV_PAD);
         if ((pressed & start_bit) && !(held & coin_bit)) ui_key(UI_CLOSE, UI_DEV_PAD);
         /* directions from the D-pad or the stick, with key repeat */
         int dir = pad_stick_dir();
@@ -558,11 +704,57 @@ static void controller(float dt) {
     g_prev_held = held;
 }
 
+/* Tests: FGT_KEYTEST="frame:VK:frames,...,pFRAME:XINPUT:frames,...,sFRAME:name,...,qFRAME" holds pretend keys (hex
+ * virtual-key codes) or controller 1's buttons (hex XInput bits) from a frame for some frames, saves the screen as
+ * keytest_<name>.bmp, and quits. Frames count from the first menu_host
+ * frame, paused or not. The real keyboard is ignored meanwhile (video_fake_key). */
+void d3d_request_backbuffer_save(const char *path);
+static void keytest(void) {
+    static int checked, on, frame;
+    static char spec[2048];
+    if (!checked) {
+        checked = 1;
+        const char *e = getenv("FGT_KEYTEST");
+        if (e) { on = 1; snprintf(spec, sizeof spec, "%s", e); rt_log("keytest: %s", spec); }
+    }
+    if (!on) return;
+    frame++;
+    char tmp[2048];
+    snprintf(tmp, sizeof tmp, "%s", spec);
+    uint8_t want[256] = {0};
+    int pad_on = 0;
+    uint16_t pad_bits = 0;
+    for (char *tok = strtok(tmp, ","); tok; tok = strtok(NULL, ",")) {
+        int f = 0, hold = 1;
+        unsigned vk = 0;
+        char name[64];
+        if (tok[0] == 's' && sscanf(tok + 1, "%d:%63s", &f, name) == 2 && f == frame) {
+            static char path[8][96];
+            static int n;
+            char *pth = path[n++ & 7];
+            snprintf(pth, 96, "keytest_%s.bmp", name);
+            d3d_request_backbuffer_save(pth);
+        } else if (tok[0] == 'p' && sscanf(tok + 1, "%d:%x:%d", &f, &vk, &hold) >= 2) {   /* pFRAME:XINPUT:frames */
+            pad_on = 1;
+            if (frame >= f && frame < f + hold) pad_bits |= (uint16_t)vk;
+        } else if (tok[0] == 'q' && atoi(tok + 1) == frame) {
+            rt_log("keytest done");
+            exit(0);
+        } else if (sscanf(tok, "%d:%x:%d", &f, &vk, &hold) >= 2 && frame >= f && frame < f + hold) {
+            want[vk & 255] = 1;
+        }
+    }
+    for (int k = 1; k < 256; k++) video_fake_key(k, want[k]);
+    if (pad_on) pad_test_buttons(pad_bits);
+}
+
 void menu_host_frame(float dt) {
+    keytest();
     slot_pictures();
     auto_quality();
     keyboard();
     controller(dt);
+    game_keys(dt);
     {   /* the mouse over the open menu (Menu mouse; video_win32.c queues it with the keys) */
         int ev;
         float x, y;
@@ -592,7 +784,7 @@ int menu_host_input_blocked(void) {
     if (ui_menu_wants_pause()) { blocked = 1; frames = 0; return 1; }
     if (!blocked) return 0;
     uint32_t held = pad_held_all();
-    if (!held) blocked = 0;
+    if (!held && !game_key_held()) blocked = 0;
     else if (++frames > 30) {
         rt_log("menu: controller still reports buttons %08X held after closing the menu; controls back anyway",
                (unsigned)held);

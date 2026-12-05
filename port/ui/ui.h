@@ -105,9 +105,13 @@ typedef struct {
     /* Sound output: the PC's playback devices (g_settings.audio_device holds the chosen one's name) */
     int         (*audio_device_count)(void);
     const char *(*audio_device_name)(int index);
+    /* the keyboard controls: back to the defaults for one player (0/1) */
+    void        (*reset_keys)(int player);
 } UiHost;
-/* binding actions from 32 on are the save state buttons (32 + SS_*): start_capture / capturing take them too */
+/* binding actions from 32 on are the save state buttons (32 + SS_*), from 64 the keyboard controls (64 + player * 16 +
+ * pad.h KB_*): start_capture / capturing / binding_name take them too */
 #define UI_BIND_SS 32
+#define UI_BIND_KEY 64
 
 void ui_init(const UiHost *host);
 void ui_menu_toggle(int device);

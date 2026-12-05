@@ -32,6 +32,7 @@ typedef struct {
     int menu_style;       /* the pause menu: 0 two steps (choose a section, A to go in, B back), 1 quick (LB / RB, rows at once),
                           * 2 tabs (as quick, with the sections as tabs across the top; the default) */
     int menu_mouse;       /* 1 = the pointer shows over the open pause menu and works it */
+    int menu_game_buttons;    /* 1 = Game buttons in the menu: the players' game buttons and keys work it too (arcade cabinets; menu_host.c) */
     char audio_device[160];    /* Sound output: the device's name as Windows shows it, "" = Automatic (sound_output) */
     char online_address[64];   /* online play: the host's address, as typed on the Online page */
 } Settings;

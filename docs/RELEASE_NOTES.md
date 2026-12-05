@@ -1,5 +1,18 @@
 # ReLayer release notes
 
+## 0.1.10
+
+- **The keyboard keys can be changed**, for each player: Controls > Show: Keyboard, player 1 / player 2
+  (choose a row, Enter, then the key). Start and Insert coin too, and Shift, Ctrl and Alt (left or right),
+  which arcade cabinets' keyboard encoders often send. The default keys now go by their place on the keyboard,
+  so on an AZERTY or QWERTZ keyboard they are where they are on a QWERTY one.
+- **Game buttons in the menu** (System, on by default), for arcade cabinets: the game's own buttons and keys
+  work the menu too. Button 1 chooses, Button 2 goes back, Buttons 3 and 4 change the tab, Start goes back to
+  the game. Keys and controller buttons that already work the menu keep their own job.
+- LB, the controller's second Insert coin button, now gives way: once a game button is put on LB, LB only does
+  that (it used to insert a coin as well).
+- Alt and Alt+Space no longer open the window's menu, so they can be game keys.
+
 ## 0.1.9
 
 - **A new look for the menu: Tabs**, now the default. The sections are tabs across the top (LB / RB or Q / E,

@@ -11,6 +11,18 @@ static PadRaw pad(uint16_t buttons, int lx, int ly, int lt, int rt) {
     return p;
 }
 
+/* a pretend AZERTY layout for the keyboard defaults: the key at each place (scan code) */
+static int azerty(int sc) {
+    switch (sc) {
+    case 0x10: return 'A'; case 0x1E: return 'Q'; case 0x11: return 'Z'; case 0x2C: return 'W';
+    case 0x2D: return 'X'; case 0x2E: return 'C'; case 0x1F: return 'S'; case 0x20: return 'D';
+    case 0x02: return '1'; case 0x03: return '2'; case 0x06: return '5'; case 0x07: return '6';
+    case 0x17: return 'I'; case 0x24: return 'J'; case 0x25: return 'K'; case 0x26: return 'L';
+    case 0x12: return 'E'; case 0x13: return 'R'; case 0x14: return 'T'; case 0x15: return 'Y';
+    }
+    return 0;
+}
+
 int main(void) {
     PadMap m;
     padmap_defaults(&m);
@@ -98,6 +110,52 @@ int main(void) {
     CHECK(t.ss_key[SS_UNDO] == 0x41 && t.ss_btn[SS_SAVE] == SRC_X && t.ss_hold[SS_SAVE] == SRC_LS &&
           t.ss_hold[SS_LOAD] == SRC_LS && t.ss_btn[SS_LOAD] == SRC_LB, "save state buttons round trip");
     CHECK(padmap_ss_hold(&t) == SRC_LS, "hold button round trip");
+
+    /* keyboard controls: the QWERTY defaults, changing one (a key already used swaps), keys kept for the PC and
+     * the save states refused, and a round trip through the file */
+    PadMap k;
+    padmap_defaults(&k);
+    CHECK(k.key[0][KB_UP] == 0x26 && k.key[0][KB_B1] == 'Z' && k.key[0][KB_B4] == 'A' && k.key[0][KB_START] == '1' &&
+          k.key[0][KB_COIN] == '5', "player 1's default keys");
+    CHECK(k.key[1][KB_UP] == 'I' && k.key[1][KB_B1] == 'Q' && k.key[1][KB_B6] == 'Y' && k.key[1][KB_COIN] == '6',
+          "player 2's default keys");
+    CHECK(padmap_set_key(&k, 0, KB_B1, 0xA2) == 1 && k.key[0][KB_B1] == 0xA2, "Button 1 on L Ctrl");
+    CHECK(padmap_set_key(&k, 0, KB_B2, 0xA2) == 1 && k.key[0][KB_B2] == 0xA2 && k.key[0][KB_B1] == 'X',
+          "L Ctrl moved to Button 2: Button 1 gets Button 2's X");
+    CHECK(padmap_set_key(&k, 1, KB_START, '1') == 1 && k.key[1][KB_START] == '1' && k.key[0][KB_START] == '2',
+          "a key of the other player's swaps too");
+    CHECK(padmap_set_key(&k, 0, KB_B3, 0x1B) == 0 && padmap_set_key(&k, 0, KB_B3, 0x09) == 0 &&
+          padmap_set_key(&k, 0, KB_B3, 0x74) == 0 && padmap_set_key(&k, 0, KB_B3, '9') == 0 && k.key[0][KB_B3] == 'C',
+          "Esc, Tab, F5 and 9 refused");
+    k.ss_key[SS_UNDO] = 'M';
+    CHECK(padmap_set_key(&k, 0, KB_B3, 'M') == 0, "a save state key refused");
+    CHECK(padmap_is_game_key(&k, 'Y') == 1 + KB_COUNT + KB_B6 && padmap_is_game_key(&k, 'M') == 0, "game key lookup");
+    k.key[1][KB_B5] = 0xBA;                        /* ; */
+    k.key[1][KB_B6] = 0;
+    CHECK(padmap_save(&k, "pad_map_test3.ini") == 1, "saves keys");
+    PadMap k2;
+    padmap_defaults(&k2);
+    CHECK(padmap_load(&k2, "pad_map_test3.ini") == 1, "loads keys");
+    remove("pad_map_test3.ini");
+    CHECK(!memcmp(k.key, k2.key, sizeof k.key), "keys round trip (L Ctrl, ;, none)");
+
+    /* the defaults go by position: a pretend AZERTY layout (Q and A, Z and W swapped) */
+    padmap_sc_to_vk = azerty;
+    padmap_defaults(&k);
+    padmap_sc_to_vk = NULL;
+    CHECK(k.key[0][KB_B1] == 'W' && k.key[0][KB_B4] == 'Q' && k.key[1][KB_B1] == 'A' && k.key[1][KB_B2] == 'Z' &&
+          k.key[0][KB_B2] == 'X' && k.key[0][KB_UP] == 0x26, "AZERTY: the keys in the QWERTY places");
+
+    /* LB, the coin's extra button, gives way to a game button put on it */
+    PadMap g;
+    padmap_defaults(&g);
+    PadRaw lb = {1, 0x0100, 0, 0, 0, 0};
+    coin = 0;
+    CHECK(padmap_player_bits(&g, &lb, &coin) == 0 && coin, "LB inserts a coin by default");
+    g.src[MAP_B3][0] = SRC_LB;
+    CHECK(padmap_player_bits(&g, &lb, &coin) == 0x8000 && !coin, "LB on Button 3: Button 3 only, no coin");
+    PadRaw back = {1, 0x0020, 0, 0, 0, 0};
+    CHECK(padmap_player_bits(&g, &back, &coin) == 0 && coin, "Back still inserts a coin");
 
     if (fails) { printf("%d check(s) failed\n", fails); return 1; }
     printf("all controller mapping checks passed\n");

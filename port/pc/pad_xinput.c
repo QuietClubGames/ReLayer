@@ -26,7 +26,11 @@ static uint32_t g_last_sig[4];  /* last logged button state per slot */
 static char g_map_path[260] = "controls.ini";
 static int g_sdl;               /* controllers come from SDL */
 
+/* the key at a keyboard position on this PC's layout (pad_map.c's keyboard defaults go by position) */
+static int sc_to_vk(int scan) { return (int)MapVirtualKeyW((UINT)scan, MAPVK_VSC_TO_VK); }
+
 void pad_init(const char *config_path) {
+    padmap_sc_to_vk = sc_to_vk;
     static const char *dlls[] = {"xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll"};
     /* SDL unless a test feeds a pretend controller (FGT_FAKE_PAD) or FGT_NO_SDL is set */
     if (!getenv("FGT_FAKE_PAD") && !getenv("FGT_NO_SDL")) g_sdl = sdl_pad_init();
@@ -47,6 +51,12 @@ void pad_init(const char *config_path) {
     for (int k = 0; k < MAP_COUNT; k++)
         o += snprintf(buf + o, sizeof buf - (size_t)o, " %s=%s", t[k], padmap_source_name(g_map.src[k][0]));
     rt_log("pad: mapping%s", buf);
+    char kb[512];
+    o = 0;
+    for (int pl = 0; pl < 2; pl++)
+        for (int k = 0; k < KB_COUNT && o < (int)sizeof kb - 24; k++)
+            o += snprintf(kb + o, sizeof kb - (size_t)o, "%s%s", k ? " " : pl ? "; p2 " : " p1 ", padmap_key_name(g_map.key[pl][k]));
+    rt_log("pad: keyboard%s", kb);
 }
 
 /* Test hook: FGT_FAKE_PAD="frame:buttons:hold,..." replaces slot 0 with scripted XInput button states
@@ -76,7 +86,18 @@ static int fake_pad(void) {
 
 static void log_slot(int i);
 
+/* Tests (FGT_KEYTEST's p entries, menu_host.c): controller 1 holds these XInput buttons, every other pad is ignored */
+static int g_test_pad;
+static uint16_t g_test_buttons;
+void pad_test_buttons(uint16_t b) { g_test_pad = 1; g_test_buttons = b; }
+
 void pad_poll(void) {
+    if (g_test_pad) {
+        memset(g_slot, 0, sizeof g_slot);
+        g_slot[0].connected = 1;
+        g_slot[0].buttons = g_test_buttons;
+        return;
+    }
     if (fake_pad()) return;
     if (g_sdl) {
         int was[4];

@@ -120,7 +120,17 @@ int video_pop_key(void) {
     return vk;
 }
 
-int video_focused(void) { return g_wnd && GetForegroundWindow() == g_wnd; }
+/* Tests (FGT_KEYTEST, menu_host.c): a pretend keyboard instead of the real one, which then needs no focus. */
+static uint8_t g_fake_down[256];
+static int g_fake_keys;
+void video_fake_key(int vk, int down) {
+    vk &= 255;
+    g_fake_keys = 1;
+    if (down && !g_fake_down[vk]) push_key(vk);
+    g_fake_down[vk] = (uint8_t)(down != 0);
+}
+
+int video_focused(void) { return g_fake_keys || (g_wnd && GetForegroundWindow() == g_wnd); }
 
 /* The mouse over the pause menu (Menu mouse): events in the menu's coordinates (ui.h: 1080 units tall), handed
  * over with the keys once a frame. */
@@ -168,6 +178,11 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             return 0;
         }
         if (w == VK_F10) { push_key(VK_F10); return 0; }
+        if (w == VK_MENU) { if (!(l & (1 << 30))) push_key(VK_MENU); return 0; }   /* Alt: a game key can be Alt */
+        break;
+    case WM_SYSCOMMAND:
+        /* no window menu from Alt or Alt+Space: arcade cabinets' keyboard encoders often send Alt and Space as buttons */
+        if ((w & 0xFFF0) == SC_KEYMENU) return 0;
         break;
     case WM_SYSCHAR:
         if (w == VK_RETURN) return 0;                        /* no "ding" for Alt+Enter */
@@ -301,7 +316,10 @@ void video_pace(void) {
     }
 }
 
-int video_key(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0 && GetForegroundWindow() == g_wnd; }
+int video_key(int vk) {
+    if (g_fake_keys) return vk > 0 && vk < 256 && g_fake_down[vk];
+    return (GetAsyncKeyState(vk) & 0x8000) != 0 && GetForegroundWindow() == g_wnd;
+}
 
 /* ---- frame timing: vsync on ~60 Hz displays, otherwise the fixed 60 Hz schedule ---- */
 typedef HRESULT (WINAPI *DwmFlushFn)(void);

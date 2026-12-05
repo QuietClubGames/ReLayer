@@ -10,6 +10,7 @@ int video_pump(void);          /* window messages only (no drawing); 0 when the 
 int video_hd_used(void);       /* 1 if the last frame came from the high-resolution renderer */
 extern int g_hd_enabled;
 int video_key(int vk);
+void video_fake_key(int vk, int down);   /* tests: a pretend keyboard (video_key, the key queue, focus) */
 void video_pace(void);       /* wait for the next tick of a fixed 60 Hz schedule */
 void video_wait_frame(void); /* wait for the next frame: display vsync at ~60 Hz, else video_pace() */
 int  video_take_repeats(void); /* frames shown twice since last call (Direct3D only, else -1) */

@@ -253,6 +253,9 @@ right change it, A opens or does it. B or Start goes back to the game.
   Mouse: turn on System > Menu mouse, then click a tab, point and click, right click goes back to the game.
   System > Menu style also offers Two steps (sections down the left, A to go in, B back out) and Quick.
   Peek: hold Y (P, or the middle mouse button) to see the paused game full size; let go to come back.
+  Arcade cabinets: the game's own buttons and keys work the menu too (System > Game buttons in the menu, on
+  by default): Button 1 chooses, Button 2 goes back, Buttons 3 and 4 change the tab, Start goes back to the
+  game. Keys and buttons that already work the menu keep their own job.
 Sections:
   Resume       back to the fight
   Save states  eight slots, each with a picture of its moment
@@ -261,13 +264,14 @@ Sections:
                quality, screen filter (sharp / smooth / scanlines / CRT / CRT curved, with a preview
                card), frame-rate counter, the menu's pictures
   Sound        volume, mute, sound in the background, sound output (any of your PC's sound devices)
-  Controls     remap any button, stick dead zone, the save state buttons, restore defaults
+  Controls     remap any controller button, each player's keyboard keys, stick dead zone, the save state
+               buttons, restore defaults
   System       unlock all characters, uncensored, free play, difficulty, damage, round timer, rounds,
                the arcade's other settings and its operator menu; pause in the background (off by
-               default), menu style (tabs, two steps or quick), menu mouse
+               default), menu style (tabs, two steps or quick), game buttons in the menu, menu mouse
   Online       experimental: two players over the internet or a home network, with rollback
   Quit         back to the game, restart the game, or quit to the desktop
-Settings are saved in settings.ini, controller buttons in controls.ini, save states in the saves folder
+Settings are saved in settings.ini, controller buttons and keyboard keys in controls.ini, save states in the saves folder
 (all in the install folder).
 
 SAVE STATES
@@ -298,6 +302,8 @@ KEYBOARD
   Kick  L / M / H A S D              R T Y
   Start           1                  2
   Insert coin     5                  6
+Every key can be changed for each player in Controls (Show: Keyboard, player 1 / 2). The defaults go by
+their place on the keyboard, so on AZERTY or QWERTZ they are the keys in the same places.
 
   Tab / Esc       menu
   Alt+Enter, F11  window / full screen

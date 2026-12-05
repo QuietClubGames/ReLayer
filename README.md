@@ -80,12 +80,18 @@ tab to go to it.
 The older layouts are still there: **System → Menu style** offers **Two steps** (the sections down the left:
 choose one, A to go in, B to come back out) and **Quick** (the same list, worked straight away).
 
+**Arcade cabinets.** The game's own buttons and keys work the menu too (**System → Game buttons in the menu**,
+on by default): the stick moves, **Button 1** chooses, **Button 2** goes back, **Buttons 3 and 4** go to the
+previous and next tab, and **Start** goes back to the game. A key or controller button that already has a job
+in the menu (the arrows, Enter, Esc, Q, E...; A, B, LB, RB...) keeps that job, so this only adds to it.
+**Insert coin + Start** opens the menu from a controller.
+
 **Peek.** Hold Y and the menu fades away to show the paused game at full size, with your current settings
 (the screen filter, widescreen and the rest); let go and the menu is back as it was. Handy for trying out
 the Picture settings.
 
 <img src="docs/images/menu_filter_card.png" alt="The Screen filter row, with the big preview card on the left showing CRT (curved)" width="410"> <img src="docs/images/menu_peek.png" alt="Peek: the paused game through the CRT (curved) filter, with the Peek tag at the top" width="410">
-<img src="docs/images/menu_controls.png" alt="The Controls tab" width="410"> <img src="docs/images/menu_quit.png" alt="The Quit box" width="410">
+<img src="docs/images/menu_controls.png" alt="The Controls tab, showing player 1's keyboard keys" width="410"> <img src="docs/images/menu_quit.png" alt="The Quit box" width="410">
 
 | Tab | What's there |
 |---|---|
@@ -93,12 +99,12 @@ the Picture settings.
 | **Save states** | The eight save slots: load, save, delete (see [Save states](#save-states)) |
 | **Picture** | Window / borderless / exclusive full screen, window size, monitor, picture shape (4:3, stretched, pixel-perfect or **widescreen**, with where the health bars go and what fills the sides of 4:3 screens), enhanced or original graphics, quality, screen filter (sharp, smooth, scanlines, CRT, CRT curved: a big card on the left shows the paused game through it), frame-rate counter, and the menu's own pictures (the game's fighters, fan art of Blair Dame by [evatge1984](https://www.deviantart.com/evatge1984), the original menu picture, or all of them) |
 | **Sound** | Volume, mute, **sound in the background** (on: the game keeps playing its sound while another window is in front), and **sound output** (Automatic, or any of your PC's sound devices by name) |
-| **Controls** | Remap any button, stick dead zone, the save state buttons, restore defaults |
-| **System** | Unlock all characters, uncensored, free play, difficulty, damage, round timer, rounds and the arcade's other settings; the arcade's operator menu; **pause in the background** (off by default: on, the game stands still while another window is in front); **menu style** (Tabs, Two steps or Quick) and **menu mouse** |
+| **Controls** | Remap any controller button, each player's keyboard keys, stick dead zone, the save state buttons, restore defaults |
+| **System** | Unlock all characters, uncensored, free play, difficulty, damage, round timer, rounds and the arcade's other settings; the arcade's operator menu; **pause in the background** (off by default: on, the game stands still while another window is in front); **menu style** (Tabs, Two steps or Quick), **game buttons in the menu** and **menu mouse** |
 | **Online** | Experimental. Host a game, join one by address, input delay, this PC's address, leave |
 | **Quit** | A box: back to the game, restart the game, or quit to the desktop |
 
-<img src="docs/images/menu_sound.png" alt="The Sound tab" width="410"> <img src="docs/images/menu_system.png" alt="The System tab's last rows: pause in the background, menu style, menu mouse" width="410">
+<img src="docs/images/menu_sound.png" alt="The Sound tab" width="410"> <img src="docs/images/menu_system.png" alt="The System tab's last rows: pause in the background, menu style, game buttons in the menu, menu mouse" width="410">
 
 ## Save states
 
@@ -180,6 +186,11 @@ the second is player 2.
 | Start | Start | 1 | 2 |
 | Insert coin | Back or LB | 5 | 6 |
 | Menu | Back + Start | Tab or Esc | |
+
+Every key can be changed for each player on the menu's **Controls** tab (**Show: Keyboard, player 1** or
+**player 2**: choose a row, press Enter, then the key), so a cabinet's keyboard encoder works too. The default
+keys go by their place on the keyboard: on an AZERTY or QWERTZ keyboard they are the keys in the same places.
+The controller's buttons are changed there too. LB inserts a coin only while no game button is on it.
 
 The controller column uses Xbox names; other controllers have their buttons in the same places. On a
 Saturn or Mega Drive / Genesis pad, X Y Z are the punches and A B C the kicks, L inserts a coin and

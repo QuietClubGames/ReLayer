@@ -197,8 +197,9 @@ static int g_keep_eeprom;
 static int g_cli_scale;          /* --render-scale N (testing) */
 static const char *g_wav_path;
 
-/* Keyboard -> cabinet (Xbox controllers are added by pad_apply). P1: arrows, Z X C, A S D, 1 = start, 5 = coin.
- * P2: I J K L, Q W E, 2 = start, 6 = coin. F2 = test button, F3 held = service DIP (F1 opens the save states). */
+/* Keyboard -> cabinet (Xbox controllers are added by pad_apply). The keys are the players' own (Controls >
+ * Show: Keyboard; pad.h KB_*), by default P1: arrows, Z X C, A S D, 1 = start, 5 = coin; P2: I J K L, Q W E, R T Y,
+ * 2 = start, 6 = coin. 9 = the service switch, F2 = test button, F3 held = service DIP (F1 opens the save states). */
 /* Coins: a real coin closes the switch for a few hundredths of a second, and the game treats a switch held
  * much longer as a jammed coin and ignores it. So a press of the coin key / Back button becomes one short
  * pulse, however long it is held (like MAME's PORT_IMPULSE). Updated once per frame in coin_update(). */
@@ -214,9 +215,10 @@ static void coin_update(void) {
     S12Inputs raw;
     memset(&raw, 0, sizeof raw);
     pad_apply(&raw);
+    const PadMap *pm = pad_map();
     for (int i = 0; i < 2; i++) {
         int pulse = 0;
-        int key = !g_headless && video_key(i ? '6' : '5');
+        int key = !g_headless && pm->key[i][KB_COIN] && video_key(pm->key[i][KB_COIN]);
         if (key && !key_before[i]) pulse = 1;
         key_before[i] = key;
         int pc = raw.coin[i], ps = (raw.player[i] & 0x80) != 0;
@@ -295,16 +297,13 @@ static void read_local(S12Inputs *in) {
     if (g_coin_pulse[1]) in->coin[1] = 1;
     if (g_test_pulse > 0) in->test = 1;
     if (g_headless || blocked) return;
-    static const struct { int vk; int pl; uint16_t bit; } map[] = {
-        {VK_UP, 0, 0x20}, {VK_DOWN, 0, 0x10}, {VK_LEFT, 0, 0x08}, {VK_RIGHT, 0, 0x04},
-        {'Z', 0, 0x02}, {'X', 0, 0x01}, {'C', 0, 0x8000}, {'A', 0, 0x4000}, {'S', 0, 0x2000}, {'D', 0, 0x1000},
-        {'1', 0, 0x80}, {'9', 0, 0x40},
-        {'I', 1, 0x20}, {'K', 1, 0x10}, {'J', 1, 0x08}, {'L', 1, 0x04},
-        {'Q', 1, 0x02}, {'W', 1, 0x01}, {'E', 1, 0x8000}, {'R', 1, 0x4000}, {'T', 1, 0x2000}, {'Y', 1, 0x1000},
-        {'2', 1, 0x80},
-    };
-    for (unsigned i = 0; i < sizeof map / sizeof map[0]; i++)
-        if (video_key(map[i].vk)) in->player[map[i].pl] |= map[i].bit;
+    /* cabinet bits for pad.h's KB_*: up down left right, buttons 1-6, start (the coin is coin_update's pulse) */
+    static const uint16_t kb_bits[KB_COUNT] = {0x20, 0x10, 0x08, 0x04, 0x02, 0x01, 0x8000, 0x4000, 0x2000, 0x1000, 0x80, 0};
+    const PadMap *pm = pad_map();
+    for (int pl = 0; pl < 2; pl++)
+        for (int k = 0; k < KB_COUNT; k++)
+            if (kb_bits[k] && pm->key[pl][k] && video_key(pm->key[pl][k])) in->player[pl] |= kb_bits[k];
+    if (video_key('9')) in->player[0] |= 0x40;
     if (video_key(VK_F2)) in->test = 1;
     if (video_key(VK_F3)) in->service_dip = 1;
 }
@@ -882,7 +881,15 @@ static void demo_tabs(const char *prefix, const Settings *saved) {
         ui_key(UI_NEXT_TAB, UI_DEV_PAD);
         demo_frames(30);
         demo_shot(prefix, pages[k]);
-        if (k == 2) {                               /* System's last rows (Menu style, Menu mouse), keyboard hints */
+        if (k == 1) {                               /* Controls: player 1's keys (Show: Keyboard, player 1) */
+            ui_key(UI_RIGHT, UI_DEV_PAD);
+            ui_key(UI_RIGHT, UI_DEV_PAD);
+            demo_frames(20);
+            demo_shot(prefix, "tabs_controls_keys");
+            ui_key(UI_LEFT, UI_DEV_PAD);
+            ui_key(UI_LEFT, UI_DEV_PAD);
+        }
+        if (k == 2) {                               /* System's last rows (Menu style, Game buttons in the menu), keyboard hints */
             for (int i = 0; i < 15; i++) ui_key(UI_DOWN, UI_DEV_KEYBOARD);
             demo_frames(20);
             demo_shot(prefix, "tabs_system_end_keys");

@@ -102,6 +102,7 @@ ACCESS(uncensored, uncensored)
 ACCESS(bg_sound, bg_sound)
 ACCESS(bg_pause, bg_pause)
 ACCESS(menu_mouse, menu_mouse)
+ACCESS(menu_game_buttons, menu_game_buttons)
 static int g_focus;             /* two-step menu: 0 choosing a section on the left, 1 inside its page */
 static int get_menu_style(void) { return g_settings.menu_style; }
 static void set_menu_style(int v) { g_settings.menu_style = v; g_focus = 1; if (H) H->settings_changed(); }
@@ -134,6 +135,8 @@ static int get_view(void) { return g_ctl_view; }
 static void set_view(int v) { g_ctl_view = v; }
 static int view_game(void) { return g_ctl_view == 0; }
 static int view_ss(void) { return g_ctl_view == 1; }
+static int view_kb1(void) { return g_ctl_view == 2; }
+static int view_kb2(void) { return g_ctl_view == 3; }
 /* the save state buttons' hold button (pad.h SRC_*: Back, Start, left stick click, right stick click) */
 static const int k_hold_src[] = {6, 5, 7, 8};
 static int get_ss_hold(void) { int h = H->get_ss_hold(); for (int i = 0; i < 4; i++) if (k_hold_src[i] == h) return i; return 0; }
@@ -169,7 +172,7 @@ static const char *const k_timer[] = {"Slowest", "Normal", "Fast", "Fastest"};
 static const char *const k_fights[] = {"1", "2", "3", "4", "5"};
 static const char *const k_delay[] = {"0 frames", "1 frame", "2 frames (default)", "3 frames", "4 frames",
                                       "5 frames", "6 frames", "7 frames", "8 frames"};
-static const char *const k_view[] = {"Game buttons", "Save states"};
+static const char *const k_view[] = {"Controller", "Save states", "Keyboard, player 1", "Keyboard, player 2"};
 static const char *const k_hold[] = {"Back", "Start", "Left stick click", "Right stick click"};
 static const char *const k_menu_style[] = {"Two steps", "Quick", "Tabs"};
 
@@ -192,6 +195,7 @@ static void act_leave(void) { H->online_leave(); }
 
 static void act_operator(void) { H->operator_menu(); }
 static void act_reset_binds(void) { H->reset_bindings(); ui_toast("Buttons restored to the defaults"); }
+static void act_reset_keys(void) { H->reset_keys(view_kb2()); ui_toast("Keys restored to the defaults"); }
 static const char *info_controllers(void) { return ""; }    /* drawn as two status badges */
 
 /* lists that depend on the PC (monitors, graphics cards) */
@@ -238,9 +242,12 @@ static const Item k_audio[] = {
     DCHOICE("Sound output", "Where the sound plays: speakers, headphones, a TV. Automatic follows the Windows default. Changes straight away.", get_audio_dev, set_audio_dev, count_audio_devs, name_audio_dev, NULL),
 };
 #define BIND_HELP "Select, then press the controller button you want for this."
+#define KEY_HELP "Select, then press the key you want for this (Esc cancels). A key already on another control swaps with this one's."
+#define KEY_DEF1 "Arrow keys, Z X C on top, A S D on the bottom, 1 Start, 5 Insert coin (the same places on any keyboard layout)."
+#define KEY_DEF2 "I J K L, Q W E on top, R T Y on the bottom, 2 Start, 6 Insert coin (the same places on any keyboard layout)."
 static const Item k_controls[] = {
     INFO("Controllers", "Xbox, PlayStation, 8BitDo, Saturn and Mega Drive pads, sticks: the first one is player 1, the second player 2.", info_controllers),
-    CHOICE("Show", "The buttons come in two groups: the game's own, and the save state buttons.", get_view, set_view, k_view, NULL),
+    CHOICE("Show", "The controller's game buttons, the save state buttons, or each player's keys on the keyboard.", get_view, set_view, k_view, NULL),
     BINDV("Button 1  \xC2\xB7  top left", BIND_HELP, 0, view_game),
     BINDV("Button 2  \xC2\xB7  top middle", BIND_HELP, 1, view_game),
     BINDV("Button 3  \xC2\xB7  top right", BIND_HELP, 2, view_game),
@@ -259,6 +266,33 @@ static const Item k_controls[] = {
     BINDV("Next slot", "Selects the slot after.", UI_BIND_SS + 3, view_ss),
     BINDV("Undo load", "Goes back to just before the last load. Press again to redo it.", UI_BIND_SS + 4, view_ss),
     BINDV("Saves page", "Opens the page with all 8 slots.", UI_BIND_SS + 5, view_ss),
+    /* each player's keys on the keyboard */
+    BINDV("Up", KEY_HELP, UI_BIND_KEY + 0, view_kb1),
+    BINDV("Down", KEY_HELP, UI_BIND_KEY + 1, view_kb1),
+    BINDV("Left", KEY_HELP, UI_BIND_KEY + 2, view_kb1),
+    BINDV("Right", KEY_HELP, UI_BIND_KEY + 3, view_kb1),
+    BINDV("Button 1  \xC2\xB7  top left", KEY_HELP, UI_BIND_KEY + 4, view_kb1),
+    BINDV("Button 2  \xC2\xB7  top middle", KEY_HELP, UI_BIND_KEY + 5, view_kb1),
+    BINDV("Button 3  \xC2\xB7  top right", KEY_HELP, UI_BIND_KEY + 6, view_kb1),
+    BINDV("Button 4  \xC2\xB7  bottom left", KEY_HELP, UI_BIND_KEY + 7, view_kb1),
+    BINDV("Button 5  \xC2\xB7  bottom middle", KEY_HELP, UI_BIND_KEY + 8, view_kb1),
+    BINDV("Button 6  \xC2\xB7  bottom right", KEY_HELP, UI_BIND_KEY + 9, view_kb1),
+    BINDV("Start", KEY_HELP, UI_BIND_KEY + 10, view_kb1),
+    BINDV("Insert coin", KEY_HELP, UI_BIND_KEY + 11, view_kb1),
+    ACTIONV("Restore default keys", KEY_DEF1, act_reset_keys, view_kb1),
+    BINDV("Up", KEY_HELP, UI_BIND_KEY + 16, view_kb2),
+    BINDV("Down", KEY_HELP, UI_BIND_KEY + 17, view_kb2),
+    BINDV("Left", KEY_HELP, UI_BIND_KEY + 18, view_kb2),
+    BINDV("Right", KEY_HELP, UI_BIND_KEY + 19, view_kb2),
+    BINDV("Button 1  \xC2\xB7  top left", KEY_HELP, UI_BIND_KEY + 20, view_kb2),
+    BINDV("Button 2  \xC2\xB7  top middle", KEY_HELP, UI_BIND_KEY + 21, view_kb2),
+    BINDV("Button 3  \xC2\xB7  top right", KEY_HELP, UI_BIND_KEY + 22, view_kb2),
+    BINDV("Button 4  \xC2\xB7  bottom left", KEY_HELP, UI_BIND_KEY + 23, view_kb2),
+    BINDV("Button 5  \xC2\xB7  bottom middle", KEY_HELP, UI_BIND_KEY + 24, view_kb2),
+    BINDV("Button 6  \xC2\xB7  bottom right", KEY_HELP, UI_BIND_KEY + 25, view_kb2),
+    BINDV("Start", KEY_HELP, UI_BIND_KEY + 26, view_kb2),
+    BINDV("Insert coin", KEY_HELP, UI_BIND_KEY + 27, view_kb2),
+    ACTIONV("Restore default keys", KEY_DEF2, act_reset_keys, view_kb2),
     ACTIONV("Restore defaults", "All buttons back to the defaults, the save state buttons too (Back + RB save, Back + LB load, Back + D-pad left / right the slot, Back + LT undo, Back + Y the page; F5 F8 F6 F7 F4 F1).", act_reset_binds, view_ss),
 };
 /* SYSTEM (the old GAME page, the owner's name for it): the arcade's settings, its operator menu, and this menu */
@@ -278,6 +312,7 @@ static const Item k_system[] = {
     ACTION_EN("Arcade operator menu", "The cabinet's own test menu: display, switch and sound tests, statistics.", act_operator, offline),
     TOGGLE_EN("Pause in the background", "The game stands still while another window is in front, and carries on when you come back. Not during online play.", get_bg_pause, set_bg_pause, offline),
     CHOICE("Menu style", "Two steps: choose a section on the left, A to go in, B to come back. Quick: LB / RB change the section and the settings are chosen straight away. Tabs: as Quick, with the sections as tabs across the top, the preview bigger and the art behind the settings.", get_menu_style, set_menu_style, k_menu_style, NULL),
+    TOGGLE("Game buttons in the menu", "For arcade cabinets: the game's buttons and keys work this menu too. Button 1 chooses, Button 2 goes back, Buttons 3 and 4 change the tab, Start returns to the game.", get_menu_game_buttons, set_menu_game_buttons),
     TOGGLE("Menu mouse", "Shows the mouse pointer while this menu is open: point and click to choose, right click goes back, the wheel scrolls.", get_menu_mouse, set_menu_mouse),
 };
 /* Hosting and joining restart the game: both players' machines start from power on together. */
@@ -299,7 +334,7 @@ static const Section k_sections[] = {
     {"SAVE STATES", NULL, 0, "\xE2\x97\xA7", "Eight slots, each with a picture of its moment."},   /* a grid (draw_saves, saves_key) */
     {"PICTURE", k_picture, NCH(k_picture), "\xE2\x96\xA3", "Display, graphics and the screen filter."},
     {"SOUND", k_audio, NCH(k_audio), "\xE2\x99\xAA", "Music, voices and effects."},
-    {"CONTROLS", k_controls, NCH(k_controls), "\xE2\x9C\x9A", "Controller buttons, for the game and for save states."},
+    {"CONTROLS", k_controls, NCH(k_controls), "\xE2\x9C\x9A", "Buttons and keys, for the game and for save states."},
     {"SYSTEM", k_system, NCH(k_system), "\xE2\x98\x85", "The arcade's settings, its operator menu, and how this menu works."},
     {"ONLINE", k_online, NCH(k_online), "\xE2\x87\x84", "Two players, each on their own PC."},
     {"QUIT", NULL, 0, "\xE2\x8F\xBB", "Back to the game, restart, or quit."},
@@ -1268,7 +1303,11 @@ static void draw_menu(float vw, float vh) {
             break;
         }
         case IT_BINDING:
-            if (it->binding >= UI_BIND_SS) {           /* a save state button: its controller buttons, its key on their left */
+            if (it->binding >= UI_BIND_KEY && capturing != it->binding) {   /* a keyboard control: its key */
+                const char *k = H->binding_name(it->binding);
+                if (*k) key_glyph(rx - key_glyph_w(k), cy, k, a);
+                else text_r(rx, vcenter(y, row_h, UI_FONT_VALUE), UI_FONT_VALUE, fade(COL_TEXT_OFF, a), "no key");
+            } else if (it->binding >= UI_BIND_SS && it->binding < UI_BIND_KEY) {           /* a save state button: its controller buttons, its key on their left */
                 const int ss = it->binding - UI_BIND_SS;
                 const char *pad = H->save_key_text(ss, 1), *key = H->save_key_text(ss, 0);
                 float bx = *pad ? ss_buttons(rx, cy, pad, a) : rx - uip_text_w(UI_FONT_VALUE, "no button");
@@ -1276,7 +1315,7 @@ static void draw_menu(float vw, float vh) {
                 if (*key) key_glyph(bx - 22 - key_glyph_w(key), cy, key, a);
             } else if (capturing == it->binding) {
                 float pulse = 0.5f + 0.5f * sinf(g_time * 5.0f);
-                const char *msg = "Press a button\xE2\x80\xA6";
+                const char *msg = it->binding >= UI_BIND_KEY ? "Press a key\xE2\x80\xA6" : "Press a button\xE2\x80\xA6";
                 float w2 = uip_text_w(UI_FONT_SMALL, msg) + 30;
                 uip_rect(rx - w2, cy - 17, w2, 34, 17, fade(GOLD_A(0x30) + (uint32_t)(pulse * 0x28), a),
                          fade(GOLD_A(0x20), a), 1, fade(COL_GOLD, a * (0.6f + 0.4f * pulse)), 0);
@@ -1511,7 +1550,7 @@ void ui_draw(float vw, float vh, float fps) {
     if (ui_menu_visible()) draw_menu(vw, vh);
     if (ui_menu_visible() && g_peek_t > 0.01f) draw_peek_tag(vw);
     if (ui_menu_visible() && g_quitbox) draw_quitbox(vw, vh);
-    if (ui_menu_visible() && H && H->capturing() >= UI_BIND_SS) draw_capture(vw, vh, H->capturing());
+    if (ui_menu_visible() && H && H->capturing() >= UI_BIND_SS && H->capturing() < UI_BIND_KEY) draw_capture(vw, vh, H->capturing());
     if (g_dlg) draw_dialog(vw, vh);
     draw_toasts(vw, vh);
     draw_slot_popup();

@@ -10,6 +10,7 @@ void settings_defaults(Settings *s) {
     s->window_size = 1;            /* 960x720 */
     s->enhanced = 1;
     s->menu_style = 2;             /* Tabs */
+    s->menu_game_buttons = 1;      /* (GitHub ReSho64 #3: arcade cabinets) */
     s->perspective = 1;
     s->volume = 100;
     s->unlock_all = 1;
@@ -53,6 +54,7 @@ static const struct { const char *key; size_t ofs; int lo, hi; } k_fields[] = {
      * starts on Tabs; Two steps and Quick can still be chosen) */
     {"pause_menu_style", offsetof(Settings, menu_style), 0, 2},
     {"menu_mouse", offsetof(Settings, menu_mouse), 0, 1},
+    {"menu_game_buttons", offsetof(Settings, menu_game_buttons), 0, 1},
 };
 
 int settings_load(Settings *s, const char *path) {

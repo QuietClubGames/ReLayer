@@ -50,12 +50,78 @@ void padmap_defaults(PadMap *m) {
     static const int keys[SS_COUNT] = {0x74, 0x77, 0x75, 0x76, 0x73, 0x70};   /* F5 F8 F6 F7 F4 F1 */
     static const uint8_t btns[SS_COUNT] = {SRC_RB, SRC_LB, SRC_DLEFT, SRC_DRIGHT, SRC_LT, SRC_Y};
     for (int i = 0; i < SS_COUNT; i++) { m->ss_key[i] = keys[i]; m->ss_hold[i] = SRC_BACK; m->ss_btn[i] = btns[i]; }
+    padmap_key_defaults(m, 0);
+    padmap_key_defaults(m, 1);
 }
 
+/* ---------------------------------------------------------------- keyboard controls */
+int (*padmap_sc_to_vk)(int scan);
+
+/* the defaults: a QWERTY key and its scan code (its place on the keyboard); the arrows are the same everywhere */
+static const struct { int vk, sc; } k_kb_default[2][KB_COUNT] = {
+    {{0x26, 0}, {0x28, 0}, {0x25, 0}, {0x27, 0}, {'Z', 0x2C}, {'X', 0x2D}, {'C', 0x2E}, {'A', 0x1E}, {'S', 0x1F},
+     {'D', 0x20}, {'1', 0x02}, {'5', 0x06}},
+    {{'I', 0x17}, {'K', 0x25}, {'J', 0x24}, {'L', 0x26}, {'Q', 0x10}, {'W', 0x11}, {'E', 0x12}, {'R', 0x13},
+     {'T', 0x14}, {'Y', 0x15}, {'2', 0x03}, {'6', 0x07}},
+};
+
+void padmap_key_defaults(PadMap *m, int player) {
+    player &= 1;
+    for (int k = 0; k < KB_COUNT; k++) {
+        int vk = k_kb_default[player][k].vk;
+        if (k_kb_default[player][k].sc && padmap_sc_to_vk) {
+            int v = padmap_sc_to_vk(k_kb_default[player][k].sc);
+            if (v > 0 && !padmap_key_reserved(v)) vk = v;
+        }
+        m->key[player][k] = vk;
+    }
+}
+
+int padmap_key_reserved(int vk) {
+    return vk <= 0 || vk > 255 || vk == 0x1B /* Esc */ || vk == 0x09 /* Tab */ || (vk >= 0x70 && vk <= 0x87) /* F1-F24 */ ||
+           vk == '9' || vk == 0x5B || vk == 0x5C /* the Windows keys */ || vk == 0x10 || vk == 0x11 || vk == 0x12;
+    /* (0x10-0x12: Shift, Ctrl, Alt without a side; the left or right one is kept instead) */
+}
+
+int padmap_is_game_key(const PadMap *m, int vk) {
+    if (vk <= 0) return 0;
+    for (int pl = 0; pl < 2; pl++)
+        for (int k = 0; k < KB_COUNT; k++) if (m->key[pl][k] == vk) return 1 + pl * KB_COUNT + k;
+    return 0;
+}
+
+int padmap_set_key(PadMap *m, int player, int k, int vk) {
+    if (player < 0 || player > 1 || k < 0 || k >= KB_COUNT || padmap_key_reserved(vk)) return 0;
+    for (int i = 0; i < SS_COUNT; i++) if (m->ss_key[i] == vk) return 0;
+    const int old = m->key[player][k];
+    for (int pl = 0; pl < 2; pl++)            /* a key already on another control swaps with this one's */
+        for (int j = 0; j < KB_COUNT; j++) if (m->key[pl][j] == vk) m->key[pl][j] = old;
+    m->key[player][k] = vk;
+    return 1;
+}
+
+uint32_t padmap_input_sources(const PadMap *m, int t) {
+    if (t < 0 || t >= MAP_COUNT) return 0;
+    uint32_t s = m->src[t][0] ? 1u << m->src[t][0] : 0;
+    const int extra = m->src[t][1];
+    if (extra) {
+        int taken = 0;
+        for (int u = 0; u < MAP_COUNT; u++) if (u != t && m->src[u][0] == extra) taken = 1;
+        if (!taken) s |= 1u << extra;
+    }
+    return s;
+}
+
+static const char *k_kb_names[KB_COUNT] = {"up", "down", "left", "right", "b1", "b2", "b3", "b4", "b5", "b6", "start", "coin"};
 static const char *k_ss_names[SS_COUNT] = {"quick_save", "quick_load", "slot_prev", "slot_next", "undo_load", "saves_page"};
 
 /* Keyboard keys by name (Windows virtual-key codes): the ones a save state key can be. */
 static const struct { const char *name; int vk; } k_keys[] = {
+    {"Up", 0x26}, {"Down", 0x28}, {"Left", 0x25}, {"Right", 0x27}, {"Space", 0x20}, {"Enter", 0x0D},
+    {"Backspace", 0x08}, {"LShift", 0xA0}, {"RShift", 0xA1}, {"LCtrl", 0xA2}, {"RCtrl", 0xA3}, {"LAlt", 0xA4},
+    {"RAlt", 0xA5}, {"Semicolon", 0xBA}, {"Equals", 0xBB}, {"Comma", 0xBC}, {"Minus", 0xBD}, {"Period", 0xBE},
+    {"Slash", 0xBF}, {"Backquote", 0xC0}, {"LBracket", 0xDB}, {"Backslash", 0xDC}, {"RBracket", 0xDD},
+    {"Quote", 0xDE}, {"Oem102", 0xE2}, {"NumDot", 0x6E}, {"Clear", 0x0C}, {"CapsLock", 0x14},
     {"F1", 0x70}, {"F2", 0x71}, {"F3", 0x72}, {"F4", 0x73}, {"F5", 0x74}, {"F6", 0x75}, {"F7", 0x76}, {"F8", 0x77},
     {"F9", 0x78}, {"F10", 0x79}, {"F11", 0x7A}, {"F12", 0x7B}, {"Insert", 0x2D}, {"Delete", 0x2E}, {"Home", 0x24},
     {"End", 0x23}, {"PageUp", 0x21}, {"PageDown", 0x22}, {"Pause", 0x13}, {"ScrollLock", 0x91},
@@ -70,7 +136,7 @@ const char *padmap_key_name(int vk) {
     for (unsigned i = 0; i < sizeof k_keys / sizeof k_keys[0]; i++) if (k_keys[i].vk == vk) return k_keys[i].name;
     k ^= 1;
     if ((vk >= '0' && vk <= '9') || (vk >= 'A' && vk <= 'Z')) snprintf(b[k], sizeof b[k], "%c", vk);
-    else snprintf(b[k], sizeof b[k], "#%d", vk);
+    else snprintf(b[k], sizeof b[k], "vk%d", vk);   /* (not "#": the settings file reads that as a comment) */
     return b[k];
 }
 
@@ -83,6 +149,7 @@ static int key_from_name(const char *s) {
     if (!strcmp(s, "none")) return 0;
     if (s[0] && !s[1] && isalnum((unsigned char)s[0])) return toupper((unsigned char)s[0]);
     if (s[0] == '#') return atoi(s + 1);
+    if (tolower((unsigned char)s[0]) == 'v' && tolower((unsigned char)s[1]) == 'k' && isdigit((unsigned char)s[2])) return atoi(s + 2);
     return -1;
 }
 
@@ -125,7 +192,7 @@ void padmap_set_ss_hold(PadMap *m, int src) {
 
 static int game_uses(const PadMap *m, int src) {
     if (src >= SRC_DUP && src <= SRC_DRIGHT) return 1;              /* the joystick */
-    for (int t = 0; t < MAP_COUNT; t++) if (m->src[t][0] == src || m->src[t][1] == src) return 1;
+    for (int t = 0; t < MAP_COUNT; t++) if (padmap_input_sources(m, t) & (1u << src)) return 1;
     return 0;
 }
 
@@ -237,6 +304,19 @@ int padmap_load(PadMap *m, const char *path) {
             if (ok && nt == 2 && t2[0] != t2[1]) { m->ss_hold[ss] = (uint8_t)t2[0]; m->ss_btn[ss] = (uint8_t)t2[1]; }
             continue;
         }
+        int pl = 0;
+        char kn[16];
+        if (sscanf(key, "p%d_%15s", &pl, kn) == 2 && (pl == 1 || pl == 2)) {    /* a keyboard control: p1_b1 = Z */
+            int k = -1;
+            for (int j = 0; j < KB_COUNT; j++) if (!strcmp(kn, k_kb_names[j])) k = j;
+            int vk = key_from_name(val);
+            if (k < 0 || (vk != 0 && (vk < 0 || padmap_key_reserved(vk)))) {
+                fprintf(stderr, "%s:%d: unknown key '%s'\n", path, lineno, key);
+                continue;
+            }
+            m->key[pl - 1][k] = vk;
+            continue;
+        }
         int t = -1;
         for (int k = 0; k < MAP_COUNT; k++) if (!strcmp(key, k_targets[k])) t = k;
         if (t < 0) { fprintf(stderr, "%s:%d: unknown input '%s'\n", path, lineno, key); continue; }
@@ -282,8 +362,7 @@ uint16_t padmap_bits_from(const PadMap *m, const PadRaw *p, uint32_t held, int *
         bits |= dir[sector];
     }
     for (int t = 0; t < MAP_COUNT; t++) {
-        int on = (m->src[t][0] && (held >> m->src[t][0] & 1)) || (m->src[t][1] && (held >> m->src[t][1] & 1));
-        if (!on) continue;
+        if (!(held & padmap_input_sources(m, t))) continue;
         if (t == MAP_COIN) { if (coin) *coin = 1; }
         else bits |= k_cab[t];
     }
@@ -332,6 +411,11 @@ int padmap_save(const PadMap *m, const char *path) {
         else if (m->ss_hold[i]) fprintf(f, "%s_pad = %s %s\n", k_ss_names[i], padmap_source_name(m->ss_hold[i]), padmap_source_name(m->ss_btn[i]));
         else fprintf(f, "%s_pad = %s\n", k_ss_names[i], padmap_source_name(m->ss_btn[i]));
     }
+    fprintf(f, "\n# Keyboard: p1_ / p2_ up down left right b1-b6 start coin = a key (letters, numbers, Up, Space, LCtrl,\n"
+               "# LAlt, LShift, Enter, Num0...; none for no key).\n");
+    for (int pl = 0; pl < 2; pl++)
+        for (int k = 0; k < KB_COUNT; k++)
+            fprintf(f, "p%d_%s = %s\n", pl + 1, k_kb_names[k], m->key[pl][k] ? padmap_key_name(m->key[pl][k]) : "none");
     fclose(f);
     return 1;
 }

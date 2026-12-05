@@ -115,7 +115,9 @@ Controller 1 = player 1, controller 2 = player 2, plug in any time:
 | Coin | Back (View) or LB, counted when released (LB is a Saturn pad's L) |
 | Pause menu | Back + Start together |
 
-Remap in `controls.ini` (e.g. `b6 = LT`, `coin = BACK LB`, `stick_deadzone = 0.35`). The mapping logic has a
+Remap in `controls.ini` (e.g. `b6 = LT`, `coin = BACK LB`, `stick_deadzone = 0.35`). A cabinet input's second
+button gives way when it is another input's first (`padmap_input_sources`): LB, the coin's extra, given to
+Button 3 is only Button 3. The mapping logic has a
 hardware-free test: `build/pc/pad_map_test.exe`.
 
 The first connected controller is player 1 and the second is player 2, whichever slots they occupy.
@@ -124,7 +126,9 @@ is named, and every button change is logged with the Xbox-layout bits and the ca
 XInput states through the same code (e.g. `1500:0020:6,1600:0010:6` = Back, then Start); SDL is not loaded then.
 
 **Keyboard:** P1 arrows, Z X C / A S D (buttons 1-6), 1 = start, 5 = coin. P2 I J K L, Q W E / R T Y,
-2 = start, 6 = coin. F2 = test button, F3 (held) = service DIP switch, Alt+Enter / F11 = full screen,
+2 = start, 6 = coin. These are each player's own (`controls.ini`: `p1_b1 = Z`, `p2_coin = 6`...; Controls >
+Show: Keyboard), and the defaults go by position (scan codes through `MapVirtualKey`, so AZERTY / QWERTZ get the
+QWERTY places). 9 = the service switch. F2 = test button, F3 (held) = service DIP switch, Alt+Enter / F11 = full screen,
 F9 = high resolution on/off, Tab / Esc = menu (quit from the menu's System page). Save states: F5 save, F8 load,
 F6 / F7 slot, F4 undo the last load, F1 the save states page (all changeable in Controls).
 
@@ -155,7 +159,7 @@ The previous run's log is kept as `fgtlayer.old.log`.
 | `tests/switchtest.txt` | the test menu's SWITCH TEST screen |
 | `tests/buttons.txt` | each of the six buttons alone in a match |
 | `tests/hd_shots.txt` | run windowed: saves software and high-resolution (`*_hd.bmp`) pictures of the same frames |
-| `tests/ui_demo_inputs.txt` | with `FGT_UI_DEMO=screenshots/menu`: walks through every menu page and saves the screen. Add `FGT_UI_DEMO_MENU=<letters>` for one picture per page of the new menu: `b` borderless full screen, `s` the save state keys first (save, next slot, save, previous slot, load, undo: pictures of each notice, then the SAVES page with two pictures), `sl` instead loads slot 1 saved by an earlier `s` run (a load in a fresh run). `FGT_UI_DEMO_PICTURES=0-3`: the menu's pictures (game / fan / original / mixed). The pages are shot over a real fight when this file is the `--script`; that is how the README's pictures in `docs/images` were made (`FGT_UI_DEMO_MENU=bs FGT_UI_DEMO_PICTURES=1`). `FGT_UI_DEMO_ART=1`: every menu picture in the strip in turn (`art_NN_<name>`), for the framing contact sheet. `FGT_UI_DEMO_MOUSE=1`: the menu by mouse (a section in one click, pointing at a row, right click, the wheel, the Quit box). `FGT_UI_DEMO_TABS=1` (or `b`, borderless): Menu style Tabs, one picture per section, the preview card, keyboard hints and a mouse click on a tab. The other walkthroughs run in Two steps; `FGT_UI_DEMO_AS_SET=1` keeps the style from settings.ini instead (with `FGT_UI_DEMO_ART=1`: every picture in the Tabs panel) |
+| `tests/ui_demo_inputs.txt` | with `FGT_UI_DEMO=screenshots/menu`: walks through every menu page and saves the screen. Add `FGT_UI_DEMO_MENU=<letters>` for one picture per page of the new menu: `b` borderless full screen, `s` the save state keys first (save, next slot, save, previous slot, load, undo: pictures of each notice, then the SAVES page with two pictures), `sl` instead loads slot 1 saved by an earlier `s` run (a load in a fresh run). `FGT_UI_DEMO_PICTURES=0-3`: the menu's pictures (game / fan / original / mixed). The pages are shot over a real fight when this file is the `--script`; that is how the README's pictures in `docs/images` were made (`FGT_UI_DEMO_MENU=bs FGT_UI_DEMO_PICTURES=1`). `FGT_UI_DEMO_ART=1`: every menu picture in the strip in turn (`art_NN_<name>`), for the framing contact sheet. `FGT_UI_DEMO_MOUSE=1`: the menu by mouse (a section in one click, pointing at a row, right click, the wheel, the Quit box). `FGT_UI_DEMO_TABS=1` (or `b`, borderless): Menu style Tabs, one picture per section, player 1's keys on Controls, the preview card, keyboard hints and a mouse click on a tab. The other walkthroughs run in Two steps; `FGT_UI_DEMO_AS_SET=1` keeps the style from settings.ini instead (with `FGT_UI_DEMO_ART=1`: every picture in the Tabs panel) |
 | `tests/round_start.txt` | run windowed: every 3rd frame from select screen to round start, both renderers |
 | `tests/unlock_select.txt` | the character strip scrolls to the three time-release characters |
 | `tests/freeplay.txt` | turning free play on while the game runs: Start alone begins a game |
@@ -173,6 +177,12 @@ page gains HIT COLOR and REGULATION (overridden every frame). Scripts written fo
 Hang tests (windowed, with `--script tests/stress_fight.txt`; they change `settings.ini`, so keep a copy):
 
 - `FGT_STRESS=2400:300`: 300 random switches (F11, menu display mode, menu open/close, F9) during the fight.
+- `FGT_KEYTEST="1500:35:6,s1560:coin,p1600:0030:5,q1700"` (windowed): a pretend keyboard and controller, not the real
+  ones and with no need for focus. `frame:VK:frames` holds a key (hex virtual-key code), `pFRAME:XINPUT:frames`
+  controller 1's buttons (hex XInput bits; other pads are ignored), `sFRAME:name` saves the screen as
+  `keytest_<name>.bmp`, `qFRAME` quits. Frames count every displayed frame, paused or not (menu_host.c). This is how
+  Game buttons in the menu (the same design as ReFury's: Button 1 ok, 2 back, 3 / 4 previous / next tab, Start
+  closes; the menu's own keys and controller buttons win) and LB giving way were checked.
 - `FGT_STRESS=2400:1 FGT_STRESS_SWEEP=1`: every option of the Picture, Sound, Controls and System (arcade settings) pages, through the keyboard (the stress tests use Menu style: Quick).
 - `FGT_STRESS=2400:1 FGT_STRESS_COMBOS=1`: every display mode × graphics/quality × filter × shape, then minimise and
   restore and focus away and back in exclusive full screen (`FGT_STRESS_ALTTAB=1` for only the focus part).

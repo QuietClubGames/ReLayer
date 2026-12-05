@@ -530,7 +530,8 @@ static void game_keys(float dt) {
                 const int k = KB_B1 + t;
                 if (k_game_ui[t] >= 0 && now[pl][k] && !before[pl][k] && !menu_key(m->key[pl][k])) ui_key(k_game_ui[t], UI_DEV_KEYBOARD);
             }
-            if (now[pl][KB_START] && !before[pl][KB_START] && !menu_key(m->key[pl][KB_START]))
+            /* (not while this player's coin key is down: that Start is Coin + Start opening the menu, TRACKER 6h) */
+            if (now[pl][KB_START] && !before[pl][KB_START] && !now[pl][KB_COIN] && !menu_key(m->key[pl][KB_START]))
                 ui_key(UI_CLOSE, UI_DEV_KEYBOARD);
             for (int d = 0; d < 4; d++) if (now[pl][KB_UP + d] && !menu_key(m->key[pl][KB_UP + d])) dir |= 1 << d;
         }
@@ -755,6 +756,7 @@ void menu_host_frame(float dt) {
     keyboard();
     controller(dt);
     game_keys(dt);
+    if (menu_host_take_menu_chord() && !ui_menu_wants_pause()) menu_toggle(UI_DEV_KEYBOARD);   /* Coin + Start */
     {   /* the mouse over the open menu (Menu mouse; video_win32.c queues it with the keys) */
         int ev;
         float x, y;

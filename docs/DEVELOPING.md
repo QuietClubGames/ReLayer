@@ -55,7 +55,9 @@ To play from a Windows PowerShell terminal in the repo folder:
 ```
 
 **Menu:** press **Tab** or **Esc** (keyboard) or **Back + Start** together (controller) to pause and open the
-menu. Settings are saved to `settings.ini`, button mapping to `controls.ini`.
+menu; a player's Insert coin + Start keys together open it too (arcade cabinets whose keyboard encoders have no
+Esc or Tab; main.c coin_update: the keyboard coin then counts when it is let go, and Start is kept from the game
+while the coin key is down). Settings are saved to `settings.ini`, button mapping to `controls.ini`.
 
 | Page | Options |
 |---|---|

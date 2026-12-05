@@ -207,11 +207,17 @@ static const char *g_wav_path;
 static int g_coin_pulse[2];
 
 static int g_pad_coin_held[2];
+static int g_key_start_hidden[2];   /* the keyboard's Start is kept from the game (Coin + Start, below) */
+static int g_menu_chord;            /* Coin + Start on the keyboard: menu_host_take_menu_chord opens the menu */
+int menu_host_take_menu_chord(void) { int r = g_menu_chord; g_menu_chord = 0; return r; }
 
-/* Keyboard coins count when the key goes down. Controller coins count when the button is released, unless
- * Start was pressed during the hold: coin + start together opens the menu instead. */
+/* Coins count when the key or button is let go, unless Start came while it was down: Coin + Start together opens
+ * the menu instead. On a controller that is Back + Start; on the keyboard it is for arcade cabinets, whose
+ * keyboard encoders send only the game's keys (no Esc or Tab). The same design as ReFury (TRACKER 6h): the
+ * keyboard's Start goes to the game as usual, except while the coin key is down; once the menu has opened, both
+ * keys are kept from the game until both are let go. */
 static void coin_update(void) {
-    static int key_before[2], pad_before[2], start_seen[2];
+    static int key_before[2], key_used[2], key_latched[2], pad_before[2], start_seen[2];
     S12Inputs raw;
     memset(&raw, 0, sizeof raw);
     pad_apply(&raw);
@@ -219,8 +225,19 @@ static void coin_update(void) {
     for (int i = 0; i < 2; i++) {
         int pulse = 0;
         int key = !g_headless && pm->key[i][KB_COIN] && video_key(pm->key[i][KB_COIN]);
-        if (key && !key_before[i]) pulse = 1;
+        int ks = !g_headless && pm->key[i][KB_START] && video_key(pm->key[i][KB_START]);
+        if (key_latched[i]) {                                   /* the menu opened: nothing until both are up */
+            if (!key && !ks) key_latched[i] = 0;
+        } else if (key && ks) {
+            if (!ui_menu_wants_pause()) g_menu_chord = 1;
+            key_latched[i] = key_used[i] = 1;
+        } else if (key) {
+            if (!key_before[i]) key_used[i] = 0;
+        } else if (key_before[i] && !key_used[i]) {
+            pulse = 1;                                          /* the coin key let go by itself: a coin */
+        }
         key_before[i] = key;
+        g_key_start_hidden[i] = key_latched[i] || key;
         int pc = raw.coin[i], ps = (raw.player[i] & 0x80) != 0;
         if (pc) {
             if (!pad_before[i]) start_seen[i] = 0;
@@ -302,7 +319,8 @@ static void read_local(S12Inputs *in) {
     const PadMap *pm = pad_map();
     for (int pl = 0; pl < 2; pl++)
         for (int k = 0; k < KB_COUNT; k++)
-            if (kb_bits[k] && pm->key[pl][k] && video_key(pm->key[pl][k])) in->player[pl] |= kb_bits[k];
+            if (kb_bits[k] && pm->key[pl][k] && video_key(pm->key[pl][k]) && !(k == KB_START && g_key_start_hidden[pl]))
+                in->player[pl] |= kb_bits[k];
     if (video_key('9')) in->player[0] |= 0x40;
     if (video_key(VK_F2)) in->test = 1;
     if (video_key(VK_F3)) in->service_dip = 1;

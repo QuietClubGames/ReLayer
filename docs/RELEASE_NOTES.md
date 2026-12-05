@@ -1,5 +1,11 @@
 # ReLayer release notes
 
+## 0.1.11
+
+- **Insert coin + Start opens the menu on the keyboard too**, as Back + Start does on a controller: for arcade
+  cabinets whose keyboard encoders send only the game's keys (no Esc or Tab). Insert coin on its own still adds a
+  credit, now when the key is let go.
+
 ## 0.1.10
 
 - **The keyboard keys can be changed**, for each player: Controls > Show: Keyboard, player 1 / player 2

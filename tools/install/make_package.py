@@ -246,7 +246,8 @@ Everything it needs is in the "files" folder; nothing is downloaded. You can del
 THE MENU
 --------
 Controller: press Back and Start together (on Xbox Series / One pads: View + Menu; Saturn pad: L + Start).
-Keyboard: Tab or Esc. The game pauses while the menu is open.
+Keyboard: Tab or Esc. Arcade cabinets: Insert coin + Start together (5 + 1, or 6 + 2), on the keyboard too.
+The game pauses while the menu is open.
 The sections are tabs across the top: LB / RB change the tab, up and down choose a setting, left and
 right change it, A opens or does it. B or Start goes back to the game.
   Keyboard: Q / E change the tab, the arrows choose and change, Enter, Esc or Tab back to the game.
@@ -305,7 +306,7 @@ KEYBOARD
 Every key can be changed for each player in Controls (Show: Keyboard, player 1 / 2). The defaults go by
 their place on the keyboard, so on AZERTY or QWERTZ they are the keys in the same places.
 
-  Tab / Esc       menu
+  Tab / Esc       menu (or a player's Insert coin + Start together: 5 + 1, 6 + 2)
   Alt+Enter, F11  window / full screen
   F9              high-resolution 3D on / off
   F2              arcade test button (operator menu)

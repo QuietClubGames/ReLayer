@@ -58,7 +58,8 @@ To uninstall: **Windows Settings → Apps → ReLayer (Fighting Layer PC port) �
 <img src="docs/images/menu.png" alt="The pause menu over a fight, on the Picture tab" width="820">
 
 Press **Back + Start** together on a controller (View + Menu on newer Xbox pads; **L + Start** on a Saturn
-pad), or **Tab** / **Esc** on the keyboard. The game pauses while the menu is open.
+pad), or **Tab** / **Esc** on the keyboard. On an arcade cabinet, press **Insert coin + Start** together (the
+keyboard keys too, for encoders that have no Esc or Tab). The game pauses while the menu is open.
 
 The sections are tabs across the top. **LB / RB** (**Q / E** on the keyboard) move to the next or previous
 tab, and the settings are worked straight away: up and down choose a setting, left and right change it, and
@@ -84,7 +85,8 @@ choose one, A to go in, B to come back out) and **Quick** (the same list, worked
 on by default): the stick moves, **Button 1** chooses, **Button 2** goes back, **Buttons 3 and 4** go to the
 previous and next tab, and **Start** goes back to the game. A key or controller button that already has a job
 in the menu (the arrows, Enter, Esc, Q, E...; A, B, LB, RB...) keeps that job, so this only adds to it.
-**Insert coin + Start** opens the menu from a controller.
+**Insert coin + Start** together opens the menu, from a controller or the keyboard; Insert coin on its own
+still adds a credit, when it is let go.
 
 **Peek.** Hold Y and the menu fades away to show the paused game at full size, with your current settings
 (the screen filter, widescreen and the rest); let go and the menu is back as it was. Handy for trying out
@@ -186,6 +188,7 @@ the second is player 2.
 | Start | Start | 1 | 2 |
 | Insert coin | Back or LB | 5 | 6 |
 | Menu | Back + Start | Tab or Esc | |
+| Menu (arcade cabinet: Insert coin + Start) | Back + Start | 5 + 1 | 6 + 2 |
 
 Every key can be changed for each player on the menu's **Controls** tab (**Show: Keyboard, player 1** or
 **player 2**: choose a row, press Enter, then the key), so a cabinet's keyboard encoder works too. The default

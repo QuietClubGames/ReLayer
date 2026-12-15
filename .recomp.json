@@ -1,0 +1,19 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Fighting Layer",
+  "system": "Arcade",
+  "type": "recomp",
+  "project": "ReLayer",
+  "status": "released",
+  "targets": [
+    "Windows"
+  ],
+  "approach": "Static recompilation of the arcade's MIPS code into C, with the arcade hardware reimplemented for Windows",
+  "maintainers": [
+    {
+      "name": "QuietClubGames",
+      "link": "https://github.com/QuietClubGames"
+    }
+  ],
+  "notes": "Released and maintained. The download does not include the game: Setup builds it from the player's own MAME ROM set fgtlayer.zip."
+}

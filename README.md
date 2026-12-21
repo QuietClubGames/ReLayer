@@ -42,8 +42,12 @@ An unofficial PC port of Arika's 1998 arcade fighter.
 
 1. Download **`ReLayer-Setup.zip`** from the [latest release](../../releases/latest) and unzip it anywhere.
 2. Run **`Setup.exe`**.
-3. Choose your `fgtlayer.zip` and where to install, then press **Install**. It takes a minute or two and adds
-   desktop and Start menu shortcuts. No administrator rights are needed.
+3. Choose your `fgtlayer.zip` and where to install, then press **Install**. It takes a minute or two. No
+   administrator rights are needed. Three tickboxes choose the extras: **Desktop shortcut**, **Start menu
+   shortcut** and **Apps & features entry** (the game listed in Windows Settings > Apps, for uninstalling).
+
+Setup keeps a copy of your `fgtlayer.zip` in the install's `rom` folder and the game reads it from there, so
+nothing is unpacked: an install is about 46 MB.
 
 > [!NOTE]
 > Setup isn't code-signed, so Windows may show **"Windows protected your PC"**. Choose **More info**, then
@@ -51,7 +55,8 @@ An unofficial PC port of Arika's 1998 arcade fighter.
 > unsigned programs, not a virus found in it): **Windows Security → Virus & threat protection → Protection
 > history**, choose the `Setup.exe` entry, then **Actions → Allow on device**, and run Setup again.
 
-To uninstall: **Windows Settings → Apps → ReLayer (Fighting Layer PC port) → Uninstall**.
+To uninstall: **Windows Settings → Apps → ReLayer (Fighting Layer PC port) → Uninstall**. If you unticked **Apps & features
+entry**, run **`Uninstall.exe`** in the install folder instead.
 
 ## The menu
 
@@ -263,7 +268,8 @@ recognised, please open an issue with `fgtlayer.log`: its `pad:` lines name ever
 
 In the install folder: `settings.ini` (menu settings, including the Online page's address and port),
 `controls.ini` (controller buttons), `eeprom.bin` (the arcade's own settings and high scores) and the `saves`
-folder (save states). ReLayer sends
+folder (save states). The `rom` folder holds the copy of your `fgtlayer.zip` the game reads, and
+`zips.txt`, which names the chips in it. ReLayer sends
 nothing over the internet except, in an online game, your controls to the other player.
 </details>
 

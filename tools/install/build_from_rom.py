@@ -12,6 +12,9 @@ Build a playable Fighting Layer from the player's own ROM: the step Setup runs o
 3. translate it to C                         (tools/recomp/recomp.py)
 4. compile and link                          (32-bit clang, in parallel)
 5. copy the game and its ROM data to --dest  (settings, saves and controls already there are kept)
+   The ROM data stays in the player's zip: a copy of fgtlayer.zip goes into <dest>/rom with zips.txt, and the
+   game builds its ROM images from it at start-up (port/pc/romfs.c). If the zip can't be read that way, or
+   a test run from it fails, the unpacked images are installed as before.
 
 Nothing made from the ROM is ever shipped: this script makes it on the player's machine. Lines starting
 with "@@" are for Setup: "@@progress <0-100> <text>", "@@error <text>", "@@done <path to exe>".
@@ -25,6 +28,7 @@ import shutil
 import subprocess
 import sys
 import time
+import zipfile
 
 SRC = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EXE_NAME = "ReLayer.exe"
@@ -33,6 +37,8 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)   # no console windows fl
 SKIP = {".git", "baserom", "assets", "assets_split", "asm", "build", "dist", "work", "screenshots", "tests",
         "__pycache__", ".splache", ".claude", "_build"}
 SKIP_EXT = (".zip", ".log", ".bmp", ".wav", ".ini", ".bin")
+ZIP_COPY = "fgtlayer.zip"   # the name the player's ROM zip is kept under in <dest>/rom
+ZIP_LIST = "zips.txt"       # "fgtlayer/<chip>" <tab> zip <tab> entry: read by port/pc/romfs.c
 
 
 def say(*parts):
@@ -176,6 +182,73 @@ def link(work, clang, objs, exe):
     run(cmd, work, "Linking the game")
 
 
+def zip_plan(rom):
+    """zips.txt lines for the player's zip, the chips found by CRC as tools/extract_rom.py does, or None
+    if one of them is stored in a way the game can't read (only plain and Deflate entries, unencrypted)."""
+    sys.path.insert(0, os.path.join(SRC, "tools"))
+    try:
+        from extract_rom import FILES
+    finally:
+        sys.path.pop(0)
+    try:
+        with zipfile.ZipFile(rom) as z:
+            by_crc = {}
+            for i in z.infolist():
+                by_crc.setdefault(i.CRC, i)
+            lines = []
+            for key, (_name, crc) in FILES.items():
+                i = by_crc.get(crc)
+                if i is None or i.compress_type not in (0, 8) or i.flag_bits & 1 or "\t" in i.filename:
+                    return None
+                lines.append(f"fgtlayer/{key}\t{ZIP_COPY}\t{i.filename}")
+    except (OSError, zipfile.BadZipFile):
+        return None
+    return lines
+
+
+def clear_zip(rom_dir):
+    for f in (ZIP_LIST, ZIP_COPY):
+        try:
+            os.remove(os.path.join(rom_dir, f))
+        except OSError:
+            pass
+
+
+def use_zip(lines, rom, rom_dir, exe, work):
+    """Keep the ROM zipped: copy the zip in, list its chips, and test-run the game from it with the unpacked
+    images moved aside. On success those are deleted; otherwise they go back and the copy is removed."""
+    zcopy = os.path.join(rom_dir, ZIP_COPY)
+    if not (os.path.isfile(zcopy) and os.path.samefile(rom, zcopy)):
+        shutil.copyfile(rom, zcopy)
+    with open(os.path.join(rom_dir, ZIP_LIST), "w", encoding="utf-8", newline="\n") as f:
+        f.write("# Which entry of the zip each ROM chip is. Written by Setup; Setup again rewrites it.\n")
+        f.write("\n".join(lines) + "\n")
+    aside = os.path.join(work, "unpacked")
+    os.makedirs(aside, exist_ok=True)
+    for f in ROM_FILES:
+        os.replace(os.path.join(rom_dir, f), os.path.join(aside, f))
+    trial = os.path.join(work, "trial")
+    os.makedirs(trial, exist_ok=True)
+    try:
+        p = subprocess.run([exe, "--headless", "--mute", "--frames", "120", "--rom", rom_dir], cwd=trial,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+                           creationflags=NO_WINDOW, timeout=180)
+        ok, out = p.returncode == 0, p.stdout
+    except (OSError, subprocess.TimeoutExpired) as e:
+        ok, out = False, str(e)
+    if ok:
+        say("ROMs: the game reads them from the zip (rom/" + ZIP_COPY + ")")
+        return
+    say(out.rstrip())
+    say("ROMs: the test run from the zip failed; installing the unpacked ROM files instead")
+    for f in ROM_FILES:
+        os.replace(os.path.join(aside, f), os.path.join(rom_dir, f))
+    if os.path.samefile(rom, zcopy):   # the player picked the copy itself: keep it, only drop the list
+        os.remove(os.path.join(rom_dir, ZIP_LIST))
+    else:
+        clear_zip(rom_dir)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--rom", required=True, help="the MAME fgtlayer.zip")
@@ -239,6 +312,15 @@ def main():
     progress(96, "Installing")
     rom_dir = os.path.join(dest, "rom")
     os.makedirs(rom_dir, exist_ok=True)
+    plan = zip_plan(rom)
+    if not plan:
+        say("ROMs: this zip can't be read by the game directly; installing the unpacked ROM files")
+        zcopy = os.path.join(rom_dir, ZIP_COPY)
+        if os.path.isfile(zcopy) and os.path.samefile(rom, zcopy):   # the player picked that copy: keep it
+            if os.path.isfile(os.path.join(rom_dir, ZIP_LIST)):
+                os.remove(os.path.join(rom_dir, ZIP_LIST))
+        else:
+            clear_zip(rom_dir)
     for f in ROM_FILES:
         shutil.copyfile(os.path.join(work, "baserom", f), os.path.join(rom_dir, f))
     exe = os.path.join(dest, EXE_NAME)
@@ -262,6 +344,9 @@ def main():
         have = any(os.path.isfile(os.path.join(dest, "menu_art" + e)) for e in (".png", ".jpg", ".jpeg"))
         if not have:
             shutil.copyfile(a.art, os.path.join(dest, "menu_art" + ext))
+    if plan:
+        progress(99, "Keeping your ROM zipped")
+        use_zip(plan, rom, rom_dir, exe, work)
     if not a.keep_work:
         shutil.rmtree(work, ignore_errors=True)
     say(f"built in {time.time() - t0:.0f} s")

@@ -241,6 +241,8 @@ No game data comes with this download.
 3. Choose your fgtlayer.zip and where to install, then press Install.
 
 {extra}Setup checks the ROM, then builds the game from it on your PC (a minute or two) and adds shortcuts.
+The three tickboxes choose the desktop shortcut, the Start menu shortcut and the Apps & features entry.
+The game reads the ROM from a copy of your fgtlayer.zip in the install's rom folder (about 46 MB in all).
 Everything it needs is in the "files" folder; nothing is downloaded. You can delete this folder afterwards.
 
 THE MENU
@@ -320,6 +322,7 @@ button, six more if you hold Start while picking.
 To play: insert a coin, then press Start. Free play (System page) makes Start alone enough.
 
 To remove the game: Windows Settings > Apps > ReLayer (Fighting Layer PC port) > Uninstall.
+With no Apps & features entry: run Uninstall.exe in the install folder.
 
 Reporting a problem: please include fgtlayer.log from the install folder (the previous run's is
 fgtlayer.old.log).

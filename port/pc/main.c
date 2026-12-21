@@ -27,6 +27,7 @@
 #include "game.h"
 #include "../core/gpu_hd.h"
 #include "../core/s12sound.h"
+#include "romfs.h"
 #include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -60,6 +61,81 @@ static void grab_display(void) {
 }
 
 static uint64_t g_rom_hash = 1469598103934665603ull;
+static void hash_rom(const uint8_t *buf, size_t n) {
+    for (size_t i = 0; i < n; i++) { g_rom_hash ^= buf[i]; g_rom_hash *= 1099511628211ull; }   /* online play compares it */
+}
+
+/* Installs that keep fgtlayer.zip (2026-12-21): rom/zips.txt lists the chips, and the five images are built
+ * here from them, byte for byte what tools/extract_rom.py writes (same order for the online-play hash). */
+static uint8_t *chip(const char *key, size_t *n) {
+    char k[64];
+    snprintf(k, sizeof k, "fgtlayer/%s", key);
+    uint8_t *d = romfs_read(g_rom_dir, k, n);
+    if (!d) rt_fatal("Cannot read %s from the zip listed in %s/zips.txt. Run Setup again to repair the game.",
+                     k, g_rom_dir);
+    return d;
+}
+static uint8_t *interleave(const char *lo_key, const char *hi_key, uint8_t *out, size_t *n_out) {
+    size_t nl, nh;
+    uint8_t *lo = chip(lo_key, &nl), *hi = chip(hi_key, &nh);
+    if (nl != nh) rt_fatal("%s and %s in your zip are different sizes.", lo_key, hi_key);
+    if (!out) out = malloc(nl * 2);
+    if (!out) rt_fatal("Out of memory reading the ROM.");
+    for (size_t i = 0; i < nl; i++) { out[2 * i] = lo[i]; out[2 * i + 1] = hi[i]; }
+    free(lo); free(hi);
+    *n_out = nl * 2;
+    return out;
+}
+static uint8_t *join(const char *const *keys, int count, size_t *n_out) {
+    uint8_t *parts[8];
+    size_t sizes[8], total = 0;
+    for (int i = 0; i < count; i++) { parts[i] = chip(keys[i], &sizes[i]); total += sizes[i]; }
+    uint8_t *out = malloc(total ? total : 1);
+    if (!out) rt_fatal("Out of memory reading the ROM.");
+    for (size_t i = 0, at = 0; i < (size_t)count; at += sizes[i], i++) { memcpy(out + at, parts[i], sizes[i]); free(parts[i]); }
+    *n_out = total;
+    return out;
+}
+static void load_from_zip(uint8_t **prg_out, uint8_t **banked_out, uint32_t *banked_size, uint8_t **main_out,
+                          uint32_t *main_size, uint8_t **snd_out, uint32_t *snd_size, uint8_t **wave_out,
+                          uint32_t *wave_size) {
+    size_t prg_n, n;
+    uint8_t *prg = interleave("prg_e", "prg_j", NULL, &prg_n);
+    static const char *const masks[3] = {"rom0", "rom1", "rom2"};
+    size_t mask_n, fl3_n, fl4_n;
+    uint8_t *mask = join(masks, 3, &mask_n);
+    uint8_t *fl3 = interleave("fl3l", "fl3h", NULL, &fl3_n), *fl4 = interleave("fl4l", "fl4h", NULL, &fl4_n);
+    uint8_t *banked = malloc(mask_n + fl3_n + fl4_n);
+    if (!banked) rt_fatal("Out of memory reading the ROM.");
+    memcpy(banked, mask, mask_n);
+    memcpy(banked + mask_n, fl3, fl3_n);
+    memcpy(banked + mask_n + fl3_n, fl4, fl4_n);
+    free(mask); free(fl3); free(fl4);
+    *banked_size = (uint32_t)(mask_n + fl3_n + fl4_n);
+    /* game image: descriptor at prg+0x24000 = [?, ?, ?, ?, src_rom_addr, dst_ram, size, entry]; trailing 0xFF cut */
+    if (prg_n < 0x24020) rt_fatal("The program ROM in your zip is too small.");
+    uint32_t src, size;
+    memcpy(&src, prg + 0x24010, 4);
+    memcpy(&size, prg + 0x24018, 4);
+    src -= 0x1FC00000;
+    size_t end = (size_t)src + size;
+    if (src >= prg_n || end > prg_n) rt_fatal("The program ROM in your zip is not the one this game needs.");
+    while (end > src && prg[end - 1] == 0xFF) end--;
+    end = (end + 3) & ~(size_t)3;
+    uint8_t *mainbin = malloc(end - src);
+    if (!mainbin) rt_fatal("Out of memory reading the ROM.");
+    memcpy(mainbin, prg + src, end - src);
+    *main_size = (uint32_t)(end - src);
+    uint8_t *snd = chip("sound", &n);
+    *snd_size = (uint32_t)n;
+    static const char *const waves[2] = {"wave0", "wave1"};
+    uint8_t *wave = join(waves, 2, &n);
+    *wave_size = (uint32_t)n;
+    hash_rom(prg, prg_n); hash_rom(banked, *banked_size); hash_rom(mainbin, *main_size);
+    hash_rom(snd, *snd_size); hash_rom(wave, *wave_size);
+    *prg_out = prg; *banked_out = banked; *main_out = mainbin; *snd_out = snd; *wave_out = wave;
+}
+
 static uint8_t *load_file(const char *name, uint32_t *size_out) {
     char path[512];
     snprintf(path, sizeof path, "%s/%s", g_rom_dir, name);
@@ -73,7 +149,7 @@ static uint8_t *load_file(const char *name, uint32_t *size_out) {
     if (!buf || fread(buf, 1, (size_t)n, f) != (size_t)n) { fprintf(stderr, "cannot read %s\n", path); exit(1); }
     fclose(f);
     if (size_out) *size_out = (uint32_t)n;
-    for (long i = 0; i < n; i++) { g_rom_hash ^= buf[i]; g_rom_hash *= 1099511628211ull; }   /* online play compares it */
+    hash_rom(buf, (size_t)n);
     return buf;
 }
 uint64_t plat_rom_hash(void) { return g_rom_hash; }
@@ -155,14 +231,16 @@ void plat_fatal_message(const char *msg) {
 static void find_game_files(int rom_given) {
     if (rom_given) return;
     if (GetFileAttributesA("baserom/main.bin") == INVALID_FILE_ATTRIBUTES &&
-        GetFileAttributesA("rom/main.bin") == INVALID_FILE_ATTRIBUTES) {
+        GetFileAttributesA("rom/main.bin") == INVALID_FILE_ATTRIBUTES &&
+        GetFileAttributesA("rom/zips.txt") == INVALID_FILE_ATTRIBUTES) {
         char exe[MAX_PATH];
         DWORD n = GetModuleFileNameA(NULL, exe, sizeof exe);
         while (n > 0 && exe[n - 1] != '\\' && exe[n - 1] != '/') n--;
         if (n > 0) { exe[n] = 0; SetCurrentDirectoryA(exe); }
     }
     if (GetFileAttributesA("baserom/main.bin") == INVALID_FILE_ATTRIBUTES &&
-        GetFileAttributesA("rom/main.bin") != INVALID_FILE_ATTRIBUTES)
+        (GetFileAttributesA("rom/main.bin") != INVALID_FILE_ATTRIBUTES ||
+         GetFileAttributesA("rom/zips.txt") != INVALID_FILE_ATTRIBUTES))
         g_rom_dir = "rom";
 }
 
@@ -803,15 +881,21 @@ int main(int argc, char **argv) {
     /* Scripted / headless runs always start from a blank EEPROM (first power-on) and never overwrite the
      * player's eeprom.bin. --keep-eeprom opts back in. */
     if (g_headless && !g_keep_eeprom) g_eeprom_volatile = 1;
-    uint32_t main_size;
-    g_prg_rom = load_file("prg.bin", NULL);
-    g_banked_rom = load_file("banked.bin", &g_banked_size);
-    uint8_t *mainbin = load_file("main.bin", &main_size);
-
-    /* sound / I-O board: H8 program and C352 sample ROM */
-    uint32_t snd_size, wave_size;
-    uint8_t *snd = load_file("sound.bin", &snd_size);
-    uint8_t *wave = load_file("wave.bin", &wave_size);
+    uint32_t main_size, snd_size, wave_size;
+    uint8_t *mainbin, *snd, *wave;
+    char main_path[512];
+    snprintf(main_path, sizeof main_path, "%s/main.bin", g_rom_dir);
+    if (GetFileAttributesA(main_path) == INVALID_FILE_ATTRIBUTES && romfs_listed(g_rom_dir)) {
+        load_from_zip(&g_prg_rom, &g_banked_rom, &g_banked_size, &mainbin, &main_size, &snd, &snd_size, &wave,
+                      &wave_size);
+    } else {
+        g_prg_rom = load_file("prg.bin", NULL);
+        g_banked_rom = load_file("banked.bin", &g_banked_size);
+        mainbin = load_file("main.bin", &main_size);
+        /* sound / I-O board: H8 program and C352 sample ROM */
+        snd = load_file("sound.bin", &snd_size);
+        wave = load_file("wave.bin", &wave_size);
+    }
     s12sound_init(snd, snd_size, wave, wave_size);
     free(snd);
 

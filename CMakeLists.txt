@@ -36,7 +36,7 @@ add_executable(fgtlayer
   port/core/s12sound.c
   port/core/log.c
   port/core/gamestate.c
-  port/pc/main.c
+  port/pc/main.c port/pc/romfs.c
   port/pc/savetest.c
   port/pc/netplay.c
   port/pc/savestates.c

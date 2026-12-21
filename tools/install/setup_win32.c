@@ -38,11 +38,11 @@
 #define UNINSTALL_KEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ReLayer"
 
 enum { ID_ROM = 100, ID_ROM_BROWSE, ID_DEST, ID_DEST_BROWSE, ID_DESKTOP, ID_STARTMENU, ID_PROGRESS, ID_STATUS,
-       ID_GO, ID_CANCEL, ID_HINT_ROM, ID_HINT_FOOT, ID_EX2P, ID_EX2P_BROWSE, ID_HINT_EX2P };
+       ID_GO, ID_CANCEL, ID_HINT_ROM, ID_HINT_FOOT, ID_EX2P, ID_EX2P_BROWSE, ID_HINT_EX2P, ID_REGISTER };
 enum { WM_APP_PROGRESS = WM_APP + 1, WM_APP_DONE };
 
 static HINSTANCE g_inst;
-static HWND g_wnd, g_rom, g_dest, g_desktop, g_startmenu, g_progress, g_status, g_go, g_cancel, g_rom_browse,
+static HWND g_wnd, g_rom, g_dest, g_desktop, g_startmenu, g_register, g_progress, g_status, g_go, g_cancel, g_rom_browse,
     g_dest_browse, g_ex2p, g_ex2p_browse;
 static HFONT g_font, g_font_bold, g_font_small, g_font_title, g_font_sub;
 static HBITMAP g_banner;
@@ -258,11 +258,22 @@ static void make_shortcut(int csidl, const wchar_t *exe, const wchar_t *dir) {
     IShellLinkW_Release(sl);
 }
 
-static void remove_shortcut(int csidl) {
-    wchar_t folder[MAX_PATH], lnk[MAX_PATH];
+/* Removes the shortcut only if it starts the game in `dir` (another install's shortcut is left alone). */
+static void remove_shortcut(int csidl, const wchar_t *dir) {
+    wchar_t folder[MAX_PATH], lnk[MAX_PATH], target[MAX_PATH] = L"", mine[MAX_PATH];
     if (FAILED(SHGetFolderPathW(NULL, csidl, NULL, 0, folder))) return;
     path_join(lnk, folder, L"ReLayer.lnk");
-    DeleteFileW(lnk);
+    if (GetFileAttributesW(lnk) == INVALID_FILE_ATTRIBUTES) return;
+    IShellLinkW *sl;
+    if (FAILED(CoCreateInstance(&CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER, &IID_IShellLinkW, (void **)&sl))) return;
+    IPersistFile *pf;
+    if (SUCCEEDED(IShellLinkW_QueryInterface(sl, &IID_IPersistFile, (void **)&pf))) {
+        if (SUCCEEDED(IPersistFile_Load(pf, lnk, STGM_READ))) IShellLinkW_GetPath(sl, target, MAX_PATH, NULL, SLGP_RAWPATH);
+        IPersistFile_Release(pf);
+    }
+    IShellLinkW_Release(sl);
+    path_join(mine, dir, EXE_NAME);
+    if (!_wcsicmp(target, mine)) DeleteFileW(lnk);
 }
 
 static void reg_str(HKEY k, const wchar_t *name, const wchar_t *v) {
@@ -307,6 +318,12 @@ static void delete_dir_in(const wchar_t *dir, const wchar_t *name) {
 }
 
 static int uninstall(const wchar_t *dir) {
+    wchar_t game[MAX_PATH];
+    path_join(game, dir, EXE_NAME);
+    if (GetFileAttributesW(game) == INVALID_FILE_ATTRIBUTES) {   /* not an install folder: never delete anything elsewhere */
+        MessageBoxW(NULL, L"ReLayer isn't installed in this folder.", L"ReLayer", MB_OK | MB_ICONINFORMATION);
+        return 1;
+    }
     if (MessageBoxW(NULL, L"Remove ReLayer from this PC?", L"ReLayer", MB_YESNO | MB_ICONQUESTION) != IDYES)
         return 1;
     int saves = MessageBoxW(NULL, L"Also delete your settings, controls, save states and the game's saved settings and scores?\n\n"
@@ -316,7 +333,9 @@ static int uninstall(const wchar_t *dir) {
                                      L"missing_entries.txt", L"menu_art.png", L"menu_art.jpg", L"menu_art.jpeg",
                                      L"SDL2.dll", L"gamecontrollerdb.txt"};
     for (unsigned i = 0; i < sizeof files / sizeof files[0]; i++) delete_in(dir, files[i]);
-    static const wchar_t *roms[] = {L"prg.bin", L"banked.bin", L"main.bin", L"sound.bin", L"wave.bin"};
+    /* the unpacked images, or (installs since 2026-12-21) Setup's copy of fgtlayer.zip and its list */
+    static const wchar_t *roms[] = {L"prg.bin", L"banked.bin", L"main.bin", L"sound.bin", L"wave.bin",
+                                    L"fgtlayer.zip", L"zips.txt"};
     wchar_t rom[MAX_PATH];
     path_join(rom, dir, L"rom");
     for (unsigned i = 0; i < sizeof roms / sizeof roms[0]; i++) delete_in(rom, roms[i]);
@@ -331,9 +350,17 @@ static int uninstall(const wchar_t *dir) {
         delete_in(dir, L"eeprom.bin");
         delete_dir_in(dir, L"saves");           /* save states */
     }
-    remove_shortcut(CSIDL_DESKTOPDIRECTORY);
-    remove_shortcut(CSIDL_PROGRAMS);
-    RegDeleteKeyW(HKEY_CURRENT_USER, UNINSTALL_KEY);
+    remove_shortcut(CSIDL_DESKTOPDIRECTORY, dir);
+    remove_shortcut(CSIDL_PROGRAMS, dir);
+    /* the Apps entry: only if it is this folder's (another install's, or none at all, is left alone) */
+    HKEY k;
+    if (!RegOpenKeyExW(HKEY_CURRENT_USER, UNINSTALL_KEY, 0, KEY_READ, &k)) {
+        wchar_t loc[MAX_PATH] = L"";
+        DWORD size = sizeof loc;
+        RegQueryValueExW(k, L"InstallLocation", NULL, NULL, (BYTE *)loc, &size);
+        RegCloseKey(k);
+        if (!_wcsicmp(loc, dir)) RegDeleteKeyW(HKEY_CURRENT_USER, UNINSTALL_KEY);
+    }
     MessageBoxW(NULL, saves ? L"ReLayer has been removed." :
                               L"ReLayer has been removed. Your settings were kept in its folder.",
                 L"ReLayer", MB_OK | MB_ICONINFORMATION);
@@ -363,6 +390,7 @@ static void set_state(int st) {
     EnableWindow(g_dest_browse, idle);
     EnableWindow(g_desktop, idle);
     EnableWindow(g_startmenu, idle);
+    EnableWindow(g_register, idle);
     SetWindowTextW(g_go, st == 2 ? L"Play" : st == 3 ? L"Try again" : L"Install");
     EnableWindow(g_go, st != 1);
     SetWindowTextW(g_cancel, st == 2 ? L"Close" : L"Cancel");
@@ -453,7 +481,9 @@ static void finished(DWORD code) {
             if (SendMessageW(g_desktop, BM_GETCHECK, 0, 0) == BST_CHECKED) make_shortcut(CSIDL_DESKTOPDIRECTORY, g_done_exe, dest);
             if (SendMessageW(g_startmenu, BM_GETCHECK, 0, 0) == BST_CHECKED) make_shortcut(CSIDL_PROGRAMS, g_done_exe, dest);
         }
-        if (!g_no_register) register_uninstall(dest, g_done_exe);
+        /* Uninstall.exe always goes in the game folder (also with no Apps & features entry) */
+        { wchar_t self[MAX_PATH], un[MAX_PATH]; GetModuleFileNameW(NULL, self, MAX_PATH); path_join(un, dest, L"Uninstall.exe"); CopyFileW(self, un, FALSE); }
+        if (!g_no_register && SendMessageW(g_register, BM_GETCHECK, 0, 0) == BST_CHECKED) register_uninstall(dest, g_done_exe);
         SendMessageW(g_progress, PBM_SETPOS, 100, 0);
         SetWindowTextW(g_status, L"Installed. Press Play to start (Back + Start or Tab opens the menu in game).");
         set_state(2);
@@ -505,10 +535,13 @@ static void create_controls(void) {
     g_dest = add(L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, 24, y + 24, 470, 26, ID_DEST, g_font);
     g_dest_browse = add(L"BUTTON", L"Browse...", WS_TABSTOP, 502, y + 23, 94, 28, ID_DEST_BROWSE, g_font);
     y += 64;
-    g_desktop = add(L"BUTTON", L"Desktop shortcut", BS_AUTOCHECKBOX | WS_TABSTOP, 24, y, 180, 22, ID_DESKTOP, g_font);
-    g_startmenu = add(L"BUTTON", L"Start menu shortcut", BS_AUTOCHECKBOX | WS_TABSTOP, 214, y, 200, 22, ID_STARTMENU, g_font);
+    g_desktop = add(L"BUTTON", L"Desktop shortcut", BS_AUTOCHECKBOX | WS_TABSTOP, 24, y, 170, 22, ID_DESKTOP, g_font);
+    g_startmenu = add(L"BUTTON", L"Start menu shortcut", BS_AUTOCHECKBOX | WS_TABSTOP, 200, y, 190, 22, ID_STARTMENU, g_font);
+    /* Unticked: nothing is written to the registry (no Apps & features entry); Uninstall.exe stays in the game folder. */
+    g_register = add(L"BUTTON", L"Apps && features entry", BS_AUTOCHECKBOX | WS_TABSTOP, 396, y, 200, 22, ID_REGISTER, g_font);
     SendMessageW(g_desktop, BM_SETCHECK, BST_CHECKED, 0);
     SendMessageW(g_startmenu, BM_SETCHECK, BST_CHECKED, 0);
+    SendMessageW(g_register, BM_SETCHECK, g_no_register ? BST_UNCHECKED : BST_CHECKED, 0);   /* /noregister: unticked */
     y += 40;
     g_progress = add(PROGRESS_CLASSW, L"", 0, 24, y, 572, 14, ID_PROGRESS, g_font);
     SendMessageW(g_progress, PBM_SETRANGE, 0, MAKELPARAM(0, 100));
@@ -650,6 +683,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmdline, int show) {
     wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     wchar_t rom[MAX_PATH] = L"", ex2p[MAX_PATH] = L"", dest[MAX_PATH] = L"";
     int ex2p_given = 0;
+    {   /* the copy Setup leaves in the install folder is named Uninstall.exe: run on its own (with no Apps & features
+         * entry, that's how the game is removed), it uninstalls */
+        wchar_t self[MAX_PATH];
+        GetModuleFileNameW(NULL, self, MAX_PATH);
+        const wchar_t *base = wcsrchr(self, L'\\');
+        if (base && !_wcsicmp(base + 1, L"Uninstall.exe")) return uninstall(g_setup_dir);
+    }
     for (int i = 1; i < argc; i++) {
         const wchar_t *v;
         if (!_wcsicmp(argv[i], L"/uninstall")) return uninstall(g_setup_dir);

@@ -1,5 +1,19 @@
 # ReLayer release notes
 
+## 0.1.12
+
+- **Setup has an "Apps & features entry" tickbox**, beside Desktop and Start menu shortcuts (ticked by default).
+  Untick it and nothing is written to the registry: the game is not listed in Windows Settings > Apps, and you
+  uninstall it with `Uninstall.exe` in the install folder. From a command line, `Setup.exe /noregister` does
+  the same.
+- **The ROM stays zipped.** Setup keeps a copy of your `fgtlayer.zip` in the install's `rom` folder and the
+  game reads it from there, instead of keeping an unpacked copy: a fresh install is about 46 MB instead of
+  74 MB. Installing over an older version removes its unpacked ROM files. Online play still works between
+  the two kinds of install.
+- **Uninstall fixes.** `Uninstall.exe` in the install folder now uninstalls when you run it (it used to open
+  Setup). It removes only its own shortcuts and its own Apps & features entry (another ReLayer install's are
+  left alone), and it won't delete a folder that has no ReLayer in it.
+
 ## 0.1.11
 
 - **Insert coin + Start opens the menu on the keyboard too**, as Back + Start does on a controller: for arcade
